@@ -1881,7 +1881,7 @@ export class PlayfieldRenderer {
         if (style === 'droid') layer.drawDroidSkin(t, positionAt, pressedAt, this.gameplay.cursorTrailLength, input);
         else layer.drawSkin(t, positionAt, pressedAt, input);
       } else if (style === 'droid') layer.drawDroid(t, id, positionAt, this.gameplay, pressedAt, releasedAt);
-      else layer.drawNative(t, id, positionAt, this.gameplay, pressedAt);
+      else layer.drawNative(t, id, positionAt, this.gameplay, pressedAt, releasedAt);
     }
     layer.end();
   }

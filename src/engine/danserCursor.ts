@@ -96,21 +96,8 @@ export interface CursorOptions {
 }
 
 /** Estilo del cursor osu!droid: medidas en osu!px y ms, tomadas de un vídeo de referencia. */
-export const DROID_DOT_LIFE_MS = 280;
 export const DROID_SMEAR_MS = 40;
 const DROID_SMEAR_SPACING = 1.5;
-
-/** Puntos sueltos de la estela: uno cada 1/60 s, fijos en el sitio mientras se desvanecen. */
-export function droidDots(t: number, positionAt: PositionAt, length = 1): (Point & { life: number })[] {
-  const duration = DROID_DOT_LIFE_MS * length;
-  const dots: (Point & { life: number })[] = [];
-  for (let i = Math.ceil((t - duration) / STEP_MS); i * STEP_MS <= t; i++) {
-    const p = positionAt(i * STEP_MS);
-    const life = 1 - (t - i * STEP_MS) / duration;
-    if (p && life > 0) dots.push({ x: p.x, y: p.y, life });
-  }
-  return dots;
-}
 
 /** Difuminado tras la cabeza: marcas a distancia constante por el recorrido reciente; sin movimiento no hay ninguna. */
 export function droidSmear(t: number, positionAt: PositionAt, length = 1): (Point & { life: number })[] {
@@ -180,7 +167,8 @@ export class DanserCursor {
   end(): void { this.pool.end(); }
 
   /** Cursor propio de danser (UseSkinCursor = false). */
-  drawNative(t: number, finger: number, positionAt: PositionAt, options: CursorOptions, pressedAt: number | null): void {
+  drawNative(t: number, finger: number, positionAt: PositionAt, options: CursorOptions, pressedAt: number | null, releasedAt: number | null = null): void {
+    if (!positionAt(t)) return; // dedo levantado: no queda rastro
     this.textures ??= {
       trail: radial([[0, 0.9], [0.2, 0.83], [0.4, 0.66], [0.6, 0.43], [0.8, 0.13], [0.9, 0], [1, 0]]),
       head: radial([[0, 1], [0.4, 1], [0.5, 0.7], [0.6, 0.37], [0.7, 0.2], [0.8, 0.09], [1, 0]]),
@@ -189,7 +177,8 @@ export class DanserCursor {
     const { main, glow } = cursorColors(t, finger, options);
     const points = options.cursorTrail ? danserTrail(t, positionAt, options.cursorTrailLength) : [];
     const n = points.length;
-    const expand = options.cursorExpand && pressedAt !== null ? 1 + 0.3 * clamp((t - pressedAt) / 100) : 1;
+    const released = releasedAt !== null && pressedAt !== null && releasedAt >= pressedAt && releasedAt <= t;
+    const expand = options.cursorExpand && pressedAt !== null && !released ? 1 + 0.3 * clamp((t - pressedAt) / 100) : 1;
     const unit = (options.danserCursorSize * options.cursorScale * expand) / 64; // la textura mide 128 px; escala = radio / 64
     for (const [radius, endScale, length, tint] of [[16 / 18, 0.4, n, glow], [12 / 18, 0.4, n * 0.9, main]] as const) {
       if (radius > 0.8 && !options.cursorGlow) continue;
@@ -204,7 +193,7 @@ export class DanserCursor {
     this.pool.draw(this.textures.top, now.x, now.y, unit, 1, 0xffffff);
   }
 
-  /** Cursor osu!droid cuando la skin no trae imagen de cursor: núcleo brillante, difuminado y puntos sueltos, con las mismas opciones que el cursor danser. */
+  /** Cursor osu!droid cuando la skin no trae imagen de cursor: núcleo brillante y difuminado, con las mismas opciones que el cursor danser. */
   drawDroid(t: number, finger: number, positionAt: PositionAt, options: CursorOptions, pressedAt: number | null, releasedAt: number | null): void {
     this.droidTextures ??= {
       soft: radial([[0, 1], [0.25, 0.85], [0.5, 0.45], [0.75, 0.14], [1, 0]]),
@@ -217,11 +206,6 @@ export class DanserCursor {
     const unit = size / 64; // textura de 128 px: escala = radio en osu!px / 64
     const now = positionAt(t);
     if (options.cursorTrail) {
-      for (const p of droidDots(t, positionAt, options.cursorTrailLength)) {
-        // Los puntos que quedan bajo la cabeza no se dibujan.
-        if (now && Math.hypot(p.x - now.x, p.y - now.y) < 6 * size) continue;
-        this.pool.draw(dot, p.x, p.y, unit * (6 + 2.5 * p.life), 0.9 * p.life ** 0.7, main);
-      }
       const smear = mix(main, 0xffffff, 0.55);
       for (const p of droidSmear(t, positionAt, options.cursorTrailLength)) this.pool.draw(soft, p.x, p.y, unit * (8 + 10 * p.life), 0.13 * p.life, smear);
     }
@@ -231,18 +215,13 @@ export class DanserCursor {
     this.pool.draw(soft, now.x, now.y, unit * 9.5, 1, 0xffffff);
   }
 
-  /** Cursor osu!droid con las imágenes de la skin y la misma animación: marcas sueltas de `cursortrail` y difuminado. */
+  /** Cursor osu!droid con las imágenes de la skin y difuminado de `cursortrail`, sin puntos ni rastro. */
   drawDroidSkin(t: number, positionAt: PositionAt, pressedAt: number | null, length: number, skin: SkinCursorInput): void {
     const scale = 0.625 * skin.size;
     const expanded = scale * (skin.expand ? expandScale(t, pressedAt, skin.releasedAt) : 1);
     const now = positionAt(t);
     const trail = skin.trail;
     if (skin.showTrail && trail) {
-      for (const p of droidDots(t, positionAt, length)) {
-        // Las marcas que quedan bajo la cabeza no se dibujan.
-        if (now && Math.hypot(p.x - now.x, p.y - now.y) < 6 * skin.size) continue;
-        this.pool.draw(trail, p.x, p.y, expanded * (0.75 + 0.25 * p.life), p.life ** 0.7, 0xffffff);
-      }
       for (const p of droidSmear(t, positionAt, length)) this.pool.draw(trail, p.x, p.y, expanded * (0.55 + 0.45 * p.life), 0.1 * p.life, 0xffffff);
     }
     if (!now) return;
@@ -258,6 +237,7 @@ export class DanserCursor {
     // La estela crece con el cursor; `cursormiddle` no.
     const expanded = scale * (skin.expand ? expandScale(t, pressedAt, skin.releasedAt) : 1);
     const now = positionAt(t);
+    if (!now) return;
     if (!skin.showTrail) { /* sin estela */ } else if (skin.trail && (skin.middle || skin.longTrail)) { // estela larga y aditiva, 300 ms
       const spacing = (skin.trail.width / 2.5) * scale;
       let previous: Point | null = null;
