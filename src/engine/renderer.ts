@@ -1,3 +1,4 @@
+import { bpmAt, COLOR_METER_WIDTH, drawColorMeter, drawPie, notesPerSecond, StatCounter, tapsPerSecond } from './droidHud';
 import { AlphaFilter } from 'pixi.js';
 import { Extras } from './extras';
 import type { OnlineBoard } from '../replay/onlineLeaderboard';
@@ -955,6 +956,11 @@ export class PlayfieldRenderer {
   private readonly comboDigits = new Container();
   private readonly hitErrorMeter = new Graphics();
   private readonly progressMeter = new Graphics();
+  private readonly pie = new Graphics();
+  private readonly npsCounter = new StatCounter('Notes/sec');
+  private readonly bpmCounter = new StatCounter('BPM');
+  private readonly tpsCounter = new StatCounter('Taps/sec');
+  private readonly colorMeter = new Graphics();
   private readonly avgOffsetText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 16, fontWeight: '700', fontFamily: 'sans-serif' } });
   private readonly urText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 16, fontWeight: '700', fontFamily: 'sans-serif' } });
   private readonly skinOverlay = new Container();
@@ -996,7 +1002,7 @@ export class PlayfieldRenderer {
     this.hbFillFallback.mask = this.hbMask;
     this.healthBar.addChild(this.hbBg, this.hbBgFallback, this.hbFill, this.hbFillFallback, this.hbMask, this.hbMarkerFallback, this.hbMarker, this.hbExplode);
     this.healthBar.visible = false;
-    this.hud.addChild(this.healthBar, this.comboFont.container, this.comboPopFont.container, this.scoreFont.container, this.accFont.container, this.ppFont.container, this.comboDigits, this.comboText, this.scoreDigits, this.scoreText, this.accText, this.ppText, this.hitErrorMeter, this.progressMeter, this.urText, this.avgOffsetText, this.extraHud.view, this.sectionSprite, this.sectionMark);
+    this.hud.addChild(this.healthBar, this.comboFont.container, this.comboPopFont.container, this.scoreFont.container, this.accFont.container, this.ppFont.container, this.comboDigits, this.comboText, this.scoreDigits, this.scoreText, this.accText, this.ppText, this.hitErrorMeter, this.progressMeter, this.pie, this.npsCounter.view, this.bpmCounter.view, this.tpsCounter.view, this.colorMeter, this.urText, this.avgOffsetText, this.extraHud.view, this.sectionSprite, this.sectionMark);
     this.hud.addChild(this.extras.view);
     this.sectionSprite.anchor.set(0.5);
     this.sectionSprite.position.set(VIEW_W / 2, VIEW_H / 2);
@@ -1275,10 +1281,11 @@ export class PlayfieldRenderer {
     hide(g.showScore, this.scoreFont.container, this.scoreText, this.accFont.container, this.accText);
     hide(g.showComboCounter, this.comboFont.container, this.comboPopFont.container, this.comboText, this.comboDigits);
     hide(g.showHPBar, this.healthBar);
-    hide(g.showPPCounter, this.ppFont.container, this.ppText);
+    hide(g.showPPCounter || g.showDpp, this.ppFont.container, this.ppText);
     hide(g.showHitErrorMeter, this.hitErrorMeter, this.avgOffsetText);
     hide(g.showUnstableRate, this.urText);
-    hide(g.showProgressBar, this.progressMeter);
+    hide(g.showProgressBar, this.progressMeter, this.pie);
+    this.drawCounters(t);
     this.extraHud.update({
       t,
       counts: this.stats ? statsAt(this.stats, t) : null,
@@ -1294,6 +1301,8 @@ export class PlayfieldRenderer {
     if (!ev) {
       this.hitErrorMeter.visible = false;
       this.progressMeter.visible = false;
+      this.pie.visible = false;
+      this.colorMeter.visible = false;
       this.urText.visible = false;
     this.avgOffsetText.visible = false;
       this.ppFont.container.visible = false;
@@ -1394,6 +1403,14 @@ export class PlayfieldRenderer {
     placeHudContainer(this.hitErrorMeter as unknown as Container, meterLayout, meterWidth, meterHeight);
     this.hitErrorMeter.visible = this.gameplay.showHitErrorMeter;
 
+    const colorLayout = activeSkin?.hudItem('color_hit_error_meter')
+      ?? (this.gameplay.showColorMeter ? { type: 'color_hit_error_meter', x: 0, y: -40, anchor: 'BottomCenter', origin: 'BottomCenter', scale: 0.5 } as const : undefined);
+    this.colorMeter.visible = !!colorLayout;
+    if (colorLayout) {
+      drawColorMeter(this.colorMeter, errors, w);
+      placeHudContainer(this.colorMeter as unknown as Container, colorLayout, COLOR_METER_WIDTH, 30);
+    }
+
     // `HUDUnstableRateCounter` («UR: 0.00») y `HUDAverageOffsetCounter` («Avg offset: Nms»): valores de `StatisticV2`
     // (`addHitOffset`), visibles desde el inicio. Como en el cliente, solo existen si el HUD de la skin los lista
     // (o si la skin no define `HUD` y rige `HUDSkinData.Default`, que los incluye).
@@ -1411,16 +1428,55 @@ export class PlayfieldRenderer {
       placeHudText(this.avgOffsetText, avgLayout);
     }
 
-    const progressLayout = activeSkin?.hudItem('linear_song_progress') ?? HUD_DEFAULTS.linear_song_progress!;
+    // Como en el cliente: el predeterminado es el círculo; la barra lineal solo si la skin la define.
+    const linear = activeSkin?.hudItem('linear_song_progress');
+    const pieLayout = activeSkin?.hudItem('pie_song_progress');
     const first = this.map?.hitObjects[0]?.time ?? 0;
     const last = this.map?.hitObjects[this.map.hitObjects.length - 1]?.endTime ?? first + 1;
-    const progress = clamp01((t - first) / Math.max(1, last - first));
-    this.progressMeter.clear();
-    const progressWidth = 180;
-    this.progressMeter.roundRect(0, 0, progressWidth, 3, 1.5).fill({ color: 0xffffff, alpha: 0.18 });
-    this.progressMeter.roundRect(0, 0, progressWidth * progress, 3, 1.5).fill({ color: activeSkin?.config.sliderBorderColor ?? 0x64c8c8, alpha: 0.95 });
-    placeHudContainer(this.progressMeter as unknown as Container, progressLayout, progressWidth, 3);
-    this.progressMeter.visible = true;
+    this.progressMeter.visible = !!linear;
+    this.pie.visible = !linear && (!!pieLayout || defaultHud);
+    if (linear) {
+      const progress = clamp01((t - first) / Math.max(1, last - first));
+      this.progressMeter.clear();
+      this.progressMeter.roundRect(0, 0, 180, 3, 1.5).fill({ color: 0xffffff, alpha: 0.18 });
+      this.progressMeter.roundRect(0, 0, 180 * progress, 3, 1.5).fill({ color: activeSkin?.config.sliderBorderColor ?? 0x64c8c8, alpha: 0.95 });
+      placeHudContainer(this.progressMeter as unknown as Container, linear, 180, 3);
+    } else if (this.pie.visible) {
+      drawPie(this.pie, t, first, last);
+      if (pieLayout) placeHudContainer(this.pie as unknown as Container, pieLayout, 33, 33);
+      else {
+        // `applyDefaultLayout`: a la izquierda de la precisión, centrado con ella.
+        const acc = this.accFont.container.visible ? this.accFont.container : this.accText;
+        const box = acc.getLocalBounds();
+        const left = acc.x + (box.x - acc.pivot.x) * acc.scale.x;
+        const middle = acc.y + (box.y + box.height / 2 - acc.pivot.y) * acc.scale.y;
+        this.pie.pivot.set(0, 0);
+        this.pie.scale.set(1);
+        this.pie.position.set(left - 18 - 16.5, middle);
+      }
+    }
+  }
+
+  /** Contadores opcionales del editor de HUD de osu!droid (no están en el diseño predeterminado). */
+  private drawCounters(t: number): void {
+    const map = this.map;
+    const g = this.gameplay;
+    this.npsCounter.view.visible = false;
+    this.bpmCounter.view.visible = false;
+    this.tpsCounter.view.visible = false;
+    if (!map) return;
+    const rate = this.fx?.rate ?? 1;
+    let y = 130;
+    if (g.showNps) {
+      this.npsCounter.set(notesPerSecond(map.hitObjects.map((o) => o.time), t, this.preempt, rate), 1280 - 17, y);
+      y += 52;
+    }
+    if (g.showBpm) {
+      this.bpmCounter.set(bpmAt(map.timingPoints, t, rate), 1280 - 17, y);
+      y += 52;
+    }
+    // Sin datos de dedos (replays antiguos) no se puede saber cuántos toques hubo.
+    if (g.showTps && this.fingers) this.tpsCounter.set(tapsPerSecond(this.fingers, t, rate), 1280 - 17, y);
   }
 
   /**
@@ -1584,8 +1640,15 @@ export class PlayfieldRenderer {
     }));
     this.accFont.container.visible = ok;
     this.accText.visible = !ok;
-    if (!ok) { this.accText.text = text; placeHudText(this.accText, layout); return; }
-    placeHudContainer(this.accFont.container, layout, this.accFont.width, this.accFont.height);
+    // Sin posiciones propias de la skin, la precisión va debajo del score para que no se pisen.
+    let placed = layout;
+    const score = skin?.hudItem('score_counter') ?? HUD_DEFAULTS.score_counter!;
+    if (layout === HUD_DEFAULTS.accuracy_counter && score === HUD_DEFAULTS.score_counter) {
+      const height = this.scoreFont.container.visible ? this.scoreFont.height : this.scoreText.height / this.scoreText.scale.y;
+      placed = { ...layout, y: layout.y + height * score.scale };
+    }
+    if (!ok) { this.accText.text = text; placeHudText(this.accText, placed); return; }
+    placeHudContainer(this.accFont.container, placed, this.accFont.width, this.accFont.height);
   }
 
   /**
@@ -1594,7 +1657,8 @@ export class PlayfieldRenderer {
    */
   private drawPp(t: number): void {
     const skin = this.skin;
-    const layout = skin?.hudItem('pp_counter');
+    const layout = skin?.hudItem('pp_counter')
+      ?? (this.gameplay.showDpp ? { type: 'pp_counter', x: -17, y: 86, anchor: 'TopRight', origin: 'TopRight', scale: 0.6 } as const : undefined);
     if (!layout || !this.ppSeries) { this.ppFont.container.visible = false; this.ppText.visible = false; return; }
     const prefix = skin?.config.scorePrefix ?? 'score';
     const text = `${Math.round(this.ppSeries.at(t))}dpp`;

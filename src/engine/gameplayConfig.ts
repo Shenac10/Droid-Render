@@ -77,6 +77,11 @@ export interface GameplayConfig {
   useSkinHitsounds: boolean;
   showMods: boolean;
   showHitCounter: boolean;
+  showNps: boolean;
+  showBpm: boolean;
+  showTps: boolean;
+  showColorMeter: boolean;
+  showDpp: boolean;
   showKeyOverlay: boolean;
   skipIntro: boolean;
   /** Aleja el campo si el replay toca fuera de la pantalla 16:9. */
@@ -168,6 +173,11 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   useSkinHitsounds: true,
   showMods: false,
   showHitCounter: false,
+  showNps: false,
+  showBpm: false,
+  showTps: false,
+  showColorMeter: false,
+  showDpp: false,
   showKeyOverlay: false,
   skipIntro: false,
   fitFingers: true,
