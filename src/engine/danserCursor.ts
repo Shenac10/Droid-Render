@@ -119,6 +119,25 @@ export function droidSmear(t: number, positionAt: PositionAt, length = 1): (Poin
   return marks.reverse(); // antiguo → nuevo
 }
 
+/** Obturador del motion blur del cursor, en ms. */
+const CURSOR_SHUTTER_MS = 20;
+
+/** Copias de la cabeza a lo largo de lo recorrido durante el obturador (antigua → nueva); vacío si no se movió. */
+export function cursorMotionBlur(t: number, positionAt: PositionAt): (Point & { alpha: number })[] {
+  const marks: (Point & { alpha: number })[] = [];
+  const now = positionAt(t);
+  const before = now && positionAt(t - CURSOR_SHUTTER_MS);
+  if (!now || !before) return marks;
+  const distance = Math.hypot(now.x - before.x, now.y - before.y);
+  if (distance < 1) return marks;
+  const count = Math.min(24, Math.ceil(distance / 2));
+  for (let i = count; i >= 1; i--) {
+    const p = positionAt(t - (CURSOR_SHUTTER_MS * i) / count);
+    if (p) marks.push({ x: p.x, y: p.y, alpha: 0.45 * (1 - i / (count + 1)) });
+  }
+  return marks;
+}
+
 class Pool {
   readonly layer = new Container();
   private used = 0;
@@ -189,6 +208,7 @@ export class DanserCursor {
     }
     const now = positionAt(t);
     if (!now) return;
+    for (const p of cursorMotionBlur(t, positionAt)) this.pool.draw(this.textures.head, p.x, p.y, unit, p.alpha, main);
     this.pool.draw(this.textures.head, now.x, now.y, unit, 1, main);
     this.pool.draw(this.textures.top, now.x, now.y, unit, 1, 0xffffff);
   }
@@ -211,6 +231,7 @@ export class DanserCursor {
     }
     if (!now) return;
     if (options.cursorGlow) this.pool.draw(soft, now.x, now.y, unit * 24, 0.75, main, true);
+    for (const p of cursorMotionBlur(t, positionAt)) this.pool.draw(dot, p.x, p.y, unit * 11.5, p.alpha, main);
     this.pool.draw(dot, now.x, now.y, unit * 11.5, 1, main);
     this.pool.draw(soft, now.x, now.y, unit * 9.5, 1, 0xffffff);
   }
@@ -227,6 +248,7 @@ export class DanserCursor {
     if (!now) return;
     const rotation = skin.rotate ? (t / 10000) * Math.PI * 2 : 0;
     const anchor = skin.centre ? 0.5 : 0;
+    for (const p of cursorMotionBlur(t, positionAt)) this.pool.draw(skin.cursor, p.x, p.y, expanded, p.alpha, 0xffffff, false, rotation, anchor);
     this.pool.draw(skin.cursor, now.x, now.y, expanded, 1, 0xffffff, false, rotation, anchor);
     if (skin.middle) this.pool.draw(skin.middle, now.x, now.y, scale, 1, 0xffffff, false, 0, anchor);
   }
@@ -264,6 +286,7 @@ export class DanserCursor {
     if (!now) return;
     const rotation = skin.rotate ? (t / 10000) * Math.PI * 2 : 0;
     const anchor = skin.centre ? 0.5 : 0;
+    for (const p of cursorMotionBlur(t, positionAt)) this.pool.draw(skin.cursor, p.x, p.y, expanded, p.alpha, 0xffffff, false, rotation, anchor);
     this.pool.draw(skin.cursor, now.x, now.y, expanded, 1, 0xffffff, false, rotation, anchor);
     if (skin.middle) this.pool.draw(skin.middle, now.x, now.y, scale, 1, 0xffffff, false, 0, anchor);
   }
