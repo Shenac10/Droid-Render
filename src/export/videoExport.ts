@@ -37,13 +37,13 @@ export function parseFps(raw: unknown): { fps: number; error?: string } {
 }
 
 /**
- * Bitrate de vídeo (bps): 0,01 bits por píxel y fotograma. Una escena de replay (fondo oscurecido y casi quieto)
- * comprime muy bien: 720p120 ≈ 1,2 Mbps y 1080p120 ≈ 2,5 Mbps. Si se ven bloques, subir BITS_PER_PIXEL.
+ * Bitrate de vídeo (bps): 0,06 bits por píxel y fotograma. Una escena de replay (fondo oscurecido y casi quieto)
+ * comprime bien: 1080p60 ≈ 7,5 Mbps y 1080p120 ≈ 15 Mbps. Si se ven bloques, subir BITS_PER_PIXEL.
  */
-const BITS_PER_PIXEL = 0.01;
+const BITS_PER_PIXEL = 0.06;
 export function videoBitrate(width: number, height: number, fps: number): number {
   const bps = width * height * fps * BITS_PER_PIXEL;
-  return Math.round(Math.min(8_000_000, Math.max(1_200_000, bps)));
+  return Math.round(Math.min(20_000_000, Math.max(1_200_000, bps)));
 }
 
 export type ExportPhase = 'loading' | 'audio' | 'video' | 'finalizing' | 'done';
@@ -146,6 +146,44 @@ export async function exportVideo(req: ExportRequest): Promise<ExportResult> {
     check();
     const limit = limitPeaks(mix.track.data);
     if (limit.limited) mix.stats.notes.push(`limitador aplicado (pico ${limit.peak.toFixed(2)})`);
+
+    const sink = (globalThis as { __droidSink?: string }).__droidSink;
+    if (sink) {
+      const blur = Math.max(1, Math.floor(req.blurSamples ?? 1));
+      const total = req.maxSeconds && req.maxSeconds > 0 ? Math.min(info.frameCount, Math.floor(req.maxSeconds * fps) + 1) : info.frameCount;
+      const socket = new WebSocket(sink);
+      socket.binaryType = 'arraybuffer';
+      await new Promise((ok, no) => { socket.onopen = ok; socket.onerror = no; });
+      const send = async (command: string, body: string | BufferSource): Promise<void> => {
+        const reply = new Promise<string>((ok, no) => {
+          socket.onmessage = (e) => ok(String(e.data));
+          socket.onclose = () => no(new Error('ffmpeg: se cerró la conexión'));
+        });
+        socket.send(command);
+        socket.send(body);
+        const answer = await reply;
+        if (answer !== 'ok') throw new Error(`ffmpeg: ${answer}`);
+      };
+      const audioFrames = req.maxSeconds && req.maxSeconds > 0 ? Math.min(mix.track.frames, Math.ceil(req.maxSeconds * SAMPLE_RATE)) : mix.track.frames;
+      await send('audio', new Float32Array(mix.track.data.subarray(0, audioFrames * CHANNELS)));
+      let pixels: Uint8Array<ArrayBuffer> | null = null;
+      for (let i = 0; i < total; i++) {
+        check();
+        await session.prepareFrame(i);
+        const canvas = blur > 1 ? session.drawBlendedFrame(i, blur) : session.drawFrame(i);
+        const frame = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / fps) });
+        pixels ??= new Uint8Array(frame.allocationSize());
+        const format = frame.format;
+        await frame.copyTo(pixels);
+        frame.close();
+        if (i === 0) await send('start', JSON.stringify({ width, height, fps, format, sampleRate: SAMPLE_RATE, channels: CHANNELS }));
+        await send('frame', pixels);
+        if (i % 5 === 0 || i === total - 1) report('video', (i + 1) / total, `Renderizando fotograma ${i + 1} de ${total}`, { frame: i + 1, frames: total });
+      }
+      await send('end', '');
+      report('done', 1, 'Listo');
+      return { blob: new Blob([]), filename: exportFilename(info, fps, height), info: { ...info, frameCount: total }, videoCodec: 'avc', audioCodec: 'aac', audio: mix.stats, seconds: (performance.now() - t0) / 1000 };
+    }
 
     // Salida.
     const target = new BufferTarget();

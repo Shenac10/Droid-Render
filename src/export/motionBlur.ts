@@ -24,6 +24,6 @@ export function blurSamples(count: number): BlurSample[] {
     const u = (i + 0.5) / n;
     const weight = Math.exp(-((1.5 * (2 * u - 1)) ** 2));
     total += weight;
-    return { offset: u - 0.5, alpha: weight / total };
+    return { offset: (u - 0.5) * 0.5, alpha: weight / total };
   });
 }
