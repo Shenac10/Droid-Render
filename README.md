@@ -2,7 +2,7 @@
 
 Convierte tus replays de osu!droid en video, con un estilo inspirado en danser.
 
-[![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shenac10/Droid-Render/blob/main/colab/DroidRender_T4_completo.ipynb)
+[![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shenac10/Droid-Render/blob/main/colab/DroidRender_T4.ipynb)
 
 ## Cómo usarlo
 
