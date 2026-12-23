@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { parseBeatmap } from '../src/beatmap/parser';
+import { demoBeatmapText } from '../src/demo';
+import { generateAutoplay } from '../src/replay/autoplay';
+import { CursorTrack } from '../src/replay/types';
+
+describe('CursorTrack', () => {
+  const track = new CursorTrack([
+    { time: 0, x: 0, y: 0, keys: 0 },
+    { time: 100, x: 100, y: 50, keys: 1 },
+    { time: 200, x: 200, y: 0, keys: 0 },
+  ]);
+
+  it('interpola linealmente', () => {
+    const c = track.cursorAt(50);
+    expect(c.x).toBeCloseTo(50, 5);
+    expect(c.y).toBeCloseTo(25, 5);
+  });
+
+  it('satura antes y después del rango', () => {
+    expect(track.cursorAt(-10).x).toBe(0);
+    expect(track.cursorAt(999).x).toBe(200);
+  });
+
+  it('down viene del frame anterior', () => {
+    expect(track.cursorAt(150).down).toBe(true);
+    expect(track.cursorAt(50).down).toBe(false);
+  });
+});
+
+describe('autoplay', () => {
+  const map = parseBeatmap(demoBeatmapText());
+  const replay = generateAutoplay(map);
+  const track = new CursorTrack(replay.frames);
+
+  it('genera frames ordenados', () => {
+    for (let i = 1; i < replay.frames.length; i++) {
+      expect(replay.frames[i]!.time).toBeGreaterThan(replay.frames[i - 1]!.time);
+    }
+  });
+
+  it('el cursor está sobre cada círculo en su momento de hit', () => {
+    for (const o of map.hitObjects) {
+      if (o.kind !== 'circle') continue;
+      const c = track.cursorAt(o.time);
+      expect(Math.hypot(c.x - o.pos.x, c.y - o.pos.y)).toBeLessThan(1);
+    }
+  });
+
+  it('el cursor sigue la bola del slider', () => {
+    for (const o of map.hitObjects) {
+      if (o.kind !== 'slider') continue;
+      const mid = o.time + o.slideDuration * 0.5;
+      const expected = o.path.positionAt(0.5);
+      const c = track.cursorAt(mid);
+      expect(Math.hypot(c.x - expected.x, c.y - expected.y)).toBeLessThan(3);
+    }
+  });
+});

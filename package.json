@@ -1,0 +1,28 @@
+{
+  "name": "droidrender",
+  "version": "0.45.0",
+  "private": true,
+  "type": "module",
+  "description": "Renderizador web de replays de osu!droid al estilo danser",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "setup:browser": "playwright-core install chromium"
+  },
+  "dependencies": {
+    "@rian8337/osu-base": "^4.0.0-beta.106",
+    "@rian8337/osu-difficulty-calculator": "^4.0.0-beta.106",
+    "fflate": "^0.8.4",
+    "mediabunny": "1.66.8",
+    "pixi.js": "^8.24.0",
+    "playwright-core": "^1.63.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

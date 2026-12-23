@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#101014" />
+    <title>DroidRender — osu!droid replay renderer</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #09090d; color: #e8e8f0; font-family: system-ui, sans-serif; }
+      #app { display: flex; flex-direction: column; width: 100%; height: 100%; height: 100dvh; min-height: 0; }
+      #bar { flex: 0 0 auto; display: flex; gap: 10px; align-items: center; padding: 10px 12px; background: #14141b; border-bottom: 1px solid #292932; flex-wrap: wrap; }
+      #bar label { font-size: 13px; opacity: .92; display: inline-flex; gap: 5px; align-items: center; }
+      #bar input[type=file] { max-width: min(42vw, 280px); font-size: 12px; }
+      #bar button, #bar select, #bar input[type=number] { font: inherit; color: #f3f3f8; background: #292932; border: 1px solid #454550; border-radius: 6px; padding: 5px 9px; }
+      #seek { flex: 1 1 140px; min-width: 100px; accent-color: #38a9ff; }
+      #info { font-size: 12px; opacity: .72; }
+      #status { flex: 0 0 auto; padding: 5px 12px; font-size: 12px; line-height: 1.35; background: #101018; color: #c8c8d2; max-height: 3.3em; overflow: auto; }
+      #stage { flex: 1 1 auto; width: 100%; min-height: 0; display: flex; justify-content: center; align-items: center; overflow: hidden; background: #08080b; position: relative; }
+      #stage canvas { display: block; width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; }
+      @media (max-width: 600px) {
+        #bar { gap: 6px 8px; padding: 7px 8px; }
+        #bar label { font-size: 11px; }
+        #bar label input[type=file] { max-width: 62vw; font-size: 11px; }
+        #bar button { font-size: 13px; padding: 5px 8px; }
+        #bar select, #bar input[type=number] { font-size: 12px; padding: 4px 6px; }
+        #seek { flex: 1 1 90px; min-width: 70px; }
+        #info { flex: 1 1 100%; margin: 0; text-align: center; font-size: 11px; }
+        #status { font-size: 11px; padding: 4px 8px; }
+      }
+      @media (orientation: landscape) and (max-height: 520px) {
+        #bar { padding: 4px 8px; gap: 5px; }
+        #bar label { font-size: 10px; }
+        #status { max-height: 2.6em; }
+      }
+      #options summary { cursor: pointer; font-size: 13px; }
+      #options .panel { position: absolute; z-index: 10; left: 8px; right: 8px; max-width: 360px; max-height: 60dvh; overflow: auto; margin-top: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #14141bf2; border: 1px solid #454550; border-radius: 8px; }
+      #options .panel label { justify-content: space-between; }
+      #options .panel label:has(input[type=checkbox]) { justify-content: flex-start; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="bar">
+        <label>Beatmap (.osz / .osu) <input id="beatmap" type="file" accept=".osz,.osu" /></label>
+        <label>Skin osu!droid (.osk / .zip) <input id="skin" type="file" accept=".osk,.zip,application/zip" /></label>
+        <label>Replay (.edr / .odr) <input id="replay" type="file" accept=".edr,.odr" /></label>
+        <button id="play">Play / Pausa</button>
+        <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Posición del replay" />
+        <label>Velocidad <select id="rate"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="1.5">1.5x</option><option value="2">2x</option></select></label>
+        <details id="options">
+          <summary>Opciones</summary>
+          <div class="panel">
+            <div><button type="button" data-preset="skin">Mi skin</button> <button type="button" data-preset="danser">Skin de danser</button> <button type="button" data-preset="droid">osu!droid</button></div>
+            <label>Animaciones <select data-option="animationStyle"><option value="danser">danser</option><option value="droid">osu!droid</option></select></label>
+            <label>Sliders <select data-option="sliderStyle"><option value="danser">danser</option><option value="skin">Mi skin</option></select></label>
+            <label>Colores <select data-option="colorStyle"><option value="rainbow">Arcoíris danser</option><option value="skin">Skin / mapa</option></select></label>
+            <label>Spinner <select data-option="spinnerStyle"><option value="-1">Automático (según skin)</option><option value="1">Moderno (osu!droid)</option><option value="0">Clásico (osu!droid)</option></select></label>
+            <label>Cursor <select data-option="cursorStyle"><option value="danser">danser</option><option value="skin">Mi skin (como danser)</option><option value="droid">osu!droid (skin con difuminado)</option></select></label>
+            <label>Tamaño (cursor danser y droid) <input type="range" data-option="danserCursorSize" min="4" max="30" step="1" /></label>
+            <label>Estela (cursor danser y droid) <input type="range" data-option="cursorTrailLength" min="0.25" max="3" step="0.25" /></label>
+            <label><input type="checkbox" data-option="cursorGlow" /> Brillo de la estela</label>
+            <label><input type="checkbox" data-option="cursorRainbow" /> Cursor arcoíris</label>
+            <label>Tono del cursor <input type="range" data-option="cursorHue" min="0" max="360" step="5" /></label>
+            <label><input type="checkbox" data-option="cursorExpand" /> Cursor crece al tocar</label>
+            <label>Escena <select data-option="sceneStyle"><option value="danser">danser</option><option value="droid">osu!droid</option></select></label>
+            <label>Atenuado durante el juego (danser) <input type="range" data-option="danserDim" min="0" max="1" step="0.05" /></label>
+            <label><input type="checkbox" data-option="showResults" /> Resultados al final (escena danser)</label>
+            <label>Duración de resultados <select data-option="resultsTime"><option value="5">5 s</option><option value="10">10 s</option></select></label>
+            <label><input type="checkbox" data-option="cursorTrailBlur" /> Desenfoque en estela corta (no está en danser)</label>
+            <label><input type="checkbox" data-option="cursorSmoothing" /> Suavizado del cursor danser y droid (curvas)</label>
+            <label><input type="checkbox" data-option="snakingInSliders" /> Snaking de entrada</label>
+            <label><input type="checkbox" data-option="snakingOutSliders" /> Snaking de salida</label>
+            <label><input type="checkbox" data-option="followPoints" /> Follow points</label>
+            <label><input type="checkbox" data-option="backgroundVideo" /> Vídeo de fondo (vuelve a cargar el mapa)</label>
+            <label><input type="checkbox" data-option="sliderMerge" /> Slider merge</label>
+            <label><input type="checkbox" data-option="storyboard" /> Storyboard (vuelve a cargar el mapa)</label>
+            <label><input type="checkbox" data-option="leaderboard" /> Marcador lateral</label>
+            <label><input type="checkbox" data-option="strainGraph" /> Gráfica de strain (aprox.)</label>
+            <label><input type="checkbox" data-option="aimError" /> Aim error</label>
+            <label><input type="checkbox" data-option="ripples" /> Ripples</label>
+            <label><input type="checkbox" data-option="beatPulse" /> Latido al ritmo</label>
+            <label>Rivales (nombre puntuación) <textarea data-option="rivals" rows="3"></textarea></label>
+            <label><input type="checkbox" data-option="burstEffects" /> Efectos al golpear (osu!droid)</label>
+            <label>Brillo del fondo (escena osu!droid) <input type="range" data-option="backgroundBrightness" min="0" max="1" step="0.05" /></label>
+            <b>Audio (vídeo exportado)</b>
+            <label>Volumen general <input type="range" data-option="globalVolume" min="0" max="100" step="5" /></label>
+            <label>Música <input type="range" data-option="musicVolume" min="0" max="100" step="5" /></label>
+            <label>Hitsounds <input type="range" data-option="hitsoundVolume" min="0" max="100" step="5" /></label>
+            <label><input type="checkbox" data-option="useSkinHitsounds" /> Hitsounds de la skin</label>
+            <b>Pantalla</b>
+            <label><input type="checkbox" data-option="showSectionResult" /> Section-pass / Section-fail</label>
+            <label><input type="checkbox" data-option="showScore" /> Puntuación y precisión</label>
+            <label><input type="checkbox" data-option="showComboCounter" /> Contador de combo</label>
+            <label><input type="checkbox" data-option="showHPBar" /> Barra de vida</label>
+            <label><input type="checkbox" data-option="showPPCounter" /> Contador de PP (si la skin lo define)</label>
+            <label><input type="checkbox" data-option="showHitErrorMeter" /> Medidor de error</label>
+            <label><input type="checkbox" data-option="showUnstableRate" /> Unstable rate</label>
+            <label><input type="checkbox" data-option="showProgressBar" /> Barra de progreso</label>
+            <label><input type="checkbox" data-option="showHitCounter" /> Contador de 100/50/miss</label>
+            <label><input type="checkbox" data-option="showKeyOverlay" /> Indicador de dedos</label>
+            <label><input type="checkbox" data-option="showMods" /> Mods</label>
+            <label><input type="checkbox" data-option="displayPlayfieldBorder" /> Borde del campo</label>
+            <label><input type="checkbox" data-option="drawComboNumbers" /> Números de combo</label>
+            <b>Cursor</b>
+            <label>Tamaño <input type="range" data-option="cursorScale" min="0.5" max="2" step="0.1" /></label>
+            <label><input type="checkbox" data-option="cursorTrail" /> Estela</label>
+            <label><input type="checkbox" data-option="cursorLongTrail" /> Estela continua (ForceLongTrail de danser)</label>
+            <b>Fondo e intro (escena danser)</b>
+            <label>Atenuado en la intro <input type="range" data-option="introDim" min="0" max="1" step="0.05" /></label>
+            <label>Atenuado en descansos <input type="range" data-option="breakDim" min="0" max="1" step="0.05" /></label>
+            <label><input type="checkbox" data-option="bgParallax" /> Parallax</label>
+            <label><input type="checkbox" data-option="skipIntro" /> Saltar la intro</label>
+            <label><input type="checkbox" data-option="logo" /> Logo en la intro (escena danser)</label>
+            <label><input type="checkbox" data-option="epilepsyWarning" /> Aviso de epilepsia</label>
+            <label>Negro inicial (s) <input type="range" data-option="leadInTime" min="0" max="10" step="1" /></label>
+            <label>Fondo y logo antes del juego (s) <input type="range" data-option="leadInHold" min="0" max="10" step="0.5" /></label>
+            <label><input type="checkbox" data-option="fitFingers" /> Ajustar campo a los dedos</label>
+          </div>
+        </details>
+        <span id="info"></span>
+        <span id="exportBar" style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label>FPS <input id="exportFps" type="number" inputmode="decimal" value="120" step="1" list="fpsPresets" style="width:64px" aria-label="Fotogramas por segundo del vídeo" /></label>
+          <datalist id="fpsPresets"></datalist>
+          <label>Resolución <select id="exportRes"></select></label>
+          <label>Desenfoque <select id="exportBlur" title="Motion blur como danser: mezcla varios subfotogramas. Más muestras, más lento">
+            <option value="1">No (más rápido)</option>
+            <option value="4">Suave (×4)</option>
+            <option value="8" selected>Alto (×8)</option>
+            <option value="16">Máximo (×16, como danser)</option>
+          </select></label>
+          <button id="export" title="Renderiza el replay fotograma a fotograma (estilo danser) y descarga un MP4">Exportar vídeo</button>
+          <button id="exportCancel" hidden>Cancelar</button>
+          <progress id="exportProgress" max="1" value="0" hidden style="width:120px"></progress>
+          <a id="exportLink" hidden style="color:#7cc4ff;font-size:12px"></a>
+        </span>
+      </div>
+      <div id="status" role="status" aria-live="polite"></div>
+      <div id="stage"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

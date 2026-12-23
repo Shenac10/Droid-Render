@@ -1,0 +1,18 @@
+import { resolve } from 'node:path';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    // Reutiliza workers: reduce mucho el coste de arranque en suites con muchos archivos.
+    fileParallelism: false,
+    isolate: false,
+  },
+  build: {
+    rollupOptions: {
+      input: {
+        main: resolve(__dirname, 'index.html'),
+        offline: resolve(__dirname, 'offline.html'),
+      },
+    },
+  },
+});

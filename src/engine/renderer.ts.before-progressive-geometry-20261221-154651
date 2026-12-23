@@ -1,0 +1,1452 @@
+import { Application, Container, Graphics, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
+import type { Beatmap, Circle, HitObject, Slider, Spinner } from '../beatmap/types';
+import type { CursorTrack, FingerTrack } from '../replay/types';
+import { recentEvents, stateAt, type JudgmentEvent } from '../replay/judgments';
+import { computeModEffects, flashlightRadius, hiddenAlpha, type ModEffects } from '../replay/mods';
+import { defaultSkinConfig } from './skin';
+import { sliderBodyGeometry, sliderBodyLayers, sliderBorderColorFor } from './sliderBody';
+import { sliderTickPosition } from './sliderTicks';
+import type { DroidHudAnchor, DroidHudLayout, DroidSkin } from './skin';
+import { statsAt, type StatTimeline } from '../replay/gameplayStats';
+import type { PpTimeline } from '../replay/ppTimeline';
+import { RollingSeries } from './rolling';
+import { healthBarState } from './healthBar';
+import { HudFont, digitCellWidths } from './hudFont';
+import { applyPieceScale, comboNumberText, layoutComboNumber, pieceScale } from './comboNumber';
+
+const JUDGMENT_MS = 500;
+const JUDGMENT_STYLE: Record<string, { label: string; color: number }> = {
+  h300: { label: '300', color: 0x66ccff },
+  h100: { label: '100', color: 0x88e070 },
+  h50: { label: '50', color: 0xf0c040 },
+  miss: { label: '✕', color: 0xff4455 },
+};
+
+export const VIEW_W = 1280;
+export const VIEW_H = 720;
+/**
+ * Escala osu!pixel -> pantalla del campo de juego (512x384). osu!droid dibuja el campo con alto `MAP_ACTUAL_HEIGHT =
+ * RES_HEIGHT · 0,8` centrado en pantalla (`Constants`, `Utils.trackToRealCoords`), es decir `RES_HEIGHT / 480` por
+ * osu!pixel (`HitObject.screenSpaceGameplayScale`). Con playfieldSize = 100 % (por defecto) no hay zoom adicional.
+ */
+const FIELD_SCALE = VIEW_H / 480;
+
+const CURSOR_RADIUS = 7;
+const TRAIL_PARTICLES = 13;
+const TRAIL_LIFETIME_MS = 100;
+const TRAIL_STEP_MS = TRAIL_LIFETIME_MS / (TRAIL_PARTICLES - 1);
+// Avoid artificial streaks when replay frames are sparse or contain teleports.
+const TRAIL_MAX_SEGMENT_PX = 42;
+const HIT_FADE_MS = 240;
+const SLIDER_FADE_OUT_MS = 220;
+const OBJECT_LINGER_MS = 400;
+const SPINNER_RPM_SAMPLE_MS = 40;
+
+interface View {
+  container: Container;
+  update(t: number): void;
+}
+
+const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+const rgb = (c: [number, number, number]): number => (c[0] << 16) | (c[1] << 8) | c[2];
+
+function anchorFractions(anchor: DroidHudAnchor): { x: number; y: number } {
+  const x = anchor.endsWith('Left') ? 0 : anchor.endsWith('Right') ? 1 : 0.5;
+  const y = anchor.startsWith('Top') ? 0 : anchor.startsWith('Bottom') ? 1 : 0.5;
+  return { x, y };
+}
+
+function hudAnchorPoint(anchor: DroidHudAnchor): { x: number; y: number } {
+  const f = anchorFractions(anchor);
+  return { x: f.x * VIEW_W, y: f.y * VIEW_H };
+}
+
+function placeHudContainer(container: Container, layout: DroidHudLayout, width?: number, height?: number): void {
+  const bounds = container.getLocalBounds();
+  const origin = anchorFractions(layout.origin);
+  const anchor = hudAnchorPoint(layout.anchor);
+  container.pivot.set(
+    bounds.x + (width ?? bounds.width) * origin.x,
+    bounds.y + (height ?? bounds.height) * origin.y,
+  );
+  container.position.set(anchor.x + layout.x, anchor.y + layout.y);
+  container.scale.set(layout.scale);
+}
+
+function placeHudText(text: Text, layout: DroidHudLayout): void {
+  const origin = anchorFractions(layout.origin);
+  const anchor = hudAnchorPoint(layout.anchor);
+  text.anchor.set(origin.x, origin.y);
+  text.position.set(anchor.x + layout.x, anchor.y + layout.y);
+  text.scale.set(layout.scale);
+}
+
+/** Posiciones por defecto en píxeles de pantalla (1280×720) cuando la skin no define el elemento en `HUD`. */
+const HUD_DEFAULTS: Record<string, DroidHudLayout> = {
+  // Valores de `HUDSkinData.Default` de osu!droid (1.8.2.1).
+  health_bar: { type: 'health_bar', x: 0, y: 0, anchor: 'TopLeft', origin: 'TopLeft', scale: 1 },
+  combo_counter: { type: 'combo_counter', x: 10, y: -10, anchor: 'BottomLeft', origin: 'BottomLeft', scale: 1.28 },
+  accuracy_counter: { type: 'accuracy_counter', x: -17, y: 9, anchor: 'TopRight', origin: 'TopRight', scale: 0.6 * 0.96 },
+  score_counter: { type: 'score_counter', x: -10, y: 0, anchor: 'TopRight', origin: 'TopRight', scale: 0.96 },
+  hit_error_meter: { type: 'hit_error_meter', x: 0, y: -8, anchor: 'BottomCenter', origin: 'BottomCenter', scale: 1 },
+  avg_offset_counter: { type: 'avg_offset_counter', x: -10, y: -59, anchor: 'BottomRight', origin: 'BottomRight', scale: 1 },
+  ur_counter: { type: 'ur_counter', x: -10, y: -32, anchor: 'BottomRight', origin: 'BottomRight', scale: 1 },
+  linear_song_progress: { type: 'linear_song_progress', x: -14, y: 86, anchor: 'TopRight', origin: 'TopRight', scale: 1 },
+};
+function fitSprite(sprite: Sprite, texture: Texture, diameter: number): void {
+  const w = Math.max(1, texture.width);
+  const h = Math.max(1, texture.height);
+  sprite.scale.set(diameter / Math.max(w, h));
+}
+
+function fadeInAlpha(t: number, o: HitObject, preempt: number, fadeIn: number): number {
+  return clamp01((t - (o.time - preempt)) / fadeIn);
+}
+
+function makeNumber(n: number, r: number, skin: DroidSkin | null = null): Container | Text {
+  const text = comboNumberText(n, skin);
+  const layout = skin ? layoutComboNumber(text, r, skin) : null;
+  if (skin && layout) {
+    const root = new Container();
+    const glyphScale = pieceScale(r) * skin.config.comboTextScale;
+    for (const g of layout.glyphs) {
+      const sprite = new Sprite(g.texture);
+      sprite.scale.set(glyphScale);
+      sprite.position.set(g.x, 0);
+      root.addChild(sprite);
+    }
+    root.pivot.set(layout.width / 2, layout.height / 2);
+    return root;
+  }
+  const txt = new Text({
+    text,
+    style: { fill: 0xffffff, fontSize: Math.round(r * 1.4), fontWeight: 'bold', fontFamily: 'sans-serif' },
+    resolution: 3,
+  });
+  txt.anchor.set(0.5);
+  return txt;
+}
+
+function makeDisc(color: number, r: number): Graphics {
+  const g = new Graphics();
+  g.circle(0, 0, r).fill({ color, alpha: 1 });
+  g.circle(0, 0, r * 0.78).fill({ color: 0x000000, alpha: 0.22 });
+  g.circle(0, 0, r * 0.94).stroke({ width: r * 0.12, color: 0xffffff, alpha: 1 });
+  return g;
+}
+
+function makeApproach(color: number, r: number): Graphics {
+  const g = new Graphics();
+  g.circle(0, 0, r).stroke({ width: r * 0.07, color, alpha: 1 });
+  return g;
+}
+
+class CircleView implements View {
+  readonly container = new Container();
+  private readonly approach: Graphics | Sprite;
+  private readonly body = new Container();
+  private readonly skin: DroidSkin | null;
+  private circleSprite: Sprite | null = null;
+  private overlaySprite: Sprite | null = null;
+  private approachBaseScale = 1;
+
+  constructor(
+    private readonly o: Circle,
+    r: number,
+    color: number,
+    private readonly preempt: number,
+    private readonly fadeIn: number,
+    private readonly approachScaleRatio: number,
+    private readonly hidden = false,
+    skin: DroidSkin | null = null,
+  ) {
+    this.skin = skin;
+    this.container.position.set(o.pos.x, o.pos.y);
+    const circleTexture = skin?.texture('hitcircle');
+    const overlayTexture = skin?.texture('hitcircleoverlay');
+    if (circleTexture) {
+      const sprite = new Sprite(circleTexture); sprite.anchor.set(0.5); applyPieceScale(sprite, r); sprite.tint = color;
+      this.circleSprite = sprite; this.body.addChild(sprite);
+      if (overlayTexture && skin?.config.hitCircleOverlayAboveNumber === false) { const overlay = new Sprite(overlayTexture); overlay.anchor.set(0.5); applyPieceScale(overlay, r); this.overlaySprite = overlay; this.body.addChild(overlay); }
+    } else this.body.addChild(makeDisc(color, r));
+    this.body.addChild(makeNumber(o.comboNumber, r, skin));
+    if (circleTexture && overlayTexture && skin?.config.hitCircleOverlayAboveNumber !== false) { const overlay = new Sprite(overlayTexture); overlay.anchor.set(0.5); applyPieceScale(overlay, r); this.overlaySprite = overlay; this.body.addChild(overlay); }
+    const approachTexture = skin?.texture('approachcircle');
+    if (approachTexture) { const sp = new Sprite(approachTexture); sp.anchor.set(0.5); fitSprite(sp, approachTexture, r * 2); sp.tint = skin?.config.approachCircleColor ?? color; this.approachBaseScale = sp.scale.x; this.approach = sp; }
+    else this.approach = makeApproach(color, r);
+    this.container.addChild(this.body, this.approach);
+  }
+
+  update(t: number): void {
+    const o = this.o;
+    if (this.circleSprite) this.circleSprite.texture = this.skin?.textureAt('hitcircle', t - (o.time - this.preempt)) ?? this.circleSprite.texture;
+    if (this.overlaySprite) this.overlaySprite.texture = this.skin?.textureAt('hitcircleoverlay', t - o.time) ?? this.overlaySprite.texture;
+    if (this.approach instanceof Sprite) this.approach.texture = this.skin?.textureAt('approachcircle', t - (o.time - this.preempt)) ?? this.approach.texture;
+    if (this.hidden) {
+      // HD: sin círculo de aproximación; se desvanece antes del hit
+      this.approach.visible = false;
+      this.body.scale.set(1);
+      this.container.alpha = t < o.time ? hiddenAlpha(t, o.time, this.preempt) : 0;
+      return;
+    }
+    if (t < o.time) {
+      const a = fadeInAlpha(t, o, this.preempt, this.fadeIn);
+      this.container.alpha = a;
+      this.body.scale.set(1);
+      this.approach.visible = true;
+      const remaining = clamp01((o.time - t) / this.preempt);
+      this.approach.scale.set(this.approachBaseScale * (1 + (3 * this.approachScaleRatio - 1) * remaining));
+    } else {
+      const p = clamp01((t - o.time) / HIT_FADE_MS);
+      this.approach.visible = false;
+      this.container.alpha = 1 - p;
+      this.body.scale.set(1 + 0.4 * p);
+    }
+  }
+}
+
+class SliderView implements View {
+  readonly container = new Container();
+  private readonly head = new Container();
+  private readonly approach: Graphics | Sprite;
+  private readonly ball = new Container();
+  private readonly followRing: Graphics;
+  private readonly arrowEnd: Graphics | Sprite | null;
+  private readonly arrowStart: Graphics | Sprite | null;
+  private readonly bodyG: Sprite;
+  private bodyTexture: RenderTexture | null = null;
+  private readonly snakeMask = new Graphics();
+  private readonly tickLayer = new Container();
+  private readonly tickViews: { sprite: Sprite | Graphics; time: number }[] = [];
+  private readonly skin: DroidSkin | null;
+  private headSprite: Sprite | null = null;
+  private headOverlaySprite: Sprite | null = null;
+  private ballSprite: Sprite | null = null;
+  private followSprite: Sprite | null = null;
+  private endCap: Container | null = null;
+  private endCapSprite: Sprite | null = null;
+  private endCapOverlay: Sprite | null = null;
+  private followBaseScale = 1;
+  private approachBaseScale = 1;
+  private ballBaseScaleX = 1;
+  private readonly followRadius: number;
+  private arrowEndBaseScale = 1;
+  private arrowStartBaseScale = 1;
+
+  constructor(
+    app: Application,
+    private readonly o: Slider,
+    r: number,
+    color: number,
+    private readonly preempt: number,
+    private readonly fadeIn: number,
+    private readonly approachScaleRatio: number,
+    private readonly hidden = false,
+    skin: DroidSkin | null = null,
+    private readonly cursorIsFollowing: (t: number, x: number, y: number, radius: number) => boolean = () => false,
+    borderColor = 0xffffff,
+  ) {
+    this.skin = skin;
+    this.followRadius = r * 2.4;
+    const pts = o.path.points;
+    let body = new Sprite(Texture.EMPTY);
+    if (pts.length) {
+      const bodyShape = new Graphics();
+      // El relleno es una malla de triángulos oficial, no círculos superpuestos.
+      // Se dibujan las capas opacas en el orden borde → cuerpo → hint y se
+      // rasterizan juntas: al aplicar el fade al Sprite, ningún cruce duplica alfa.
+      const cfg = skin?.config ?? defaultSkinConfig();
+      for (const layer of sliderBodyLayers(cfg, r, o.pixelLength, color, borderColor)) {
+        for (const primitive of sliderBodyGeometry(pts, layer.width)) {
+          bodyShape.poly(primitive.points).fill({ color: layer.color, alpha: layer.alpha });
+        }
+      }
+
+      const bounds = bodyShape.getLocalBounds();
+      if (bounds.width > 0 && bounds.height > 0) {
+        const padding = 2;
+        const texture = RenderTexture.create({
+          width: Math.max(1, Math.ceil(bounds.width + padding * 2)),
+          height: Math.max(1, Math.ceil(bounds.height + padding * 2)),
+          resolution: Math.max(1, app.renderer.resolution * FIELD_SCALE),
+        });
+        const rasterRoot = new Container();
+        bodyShape.position.set(padding - bounds.x, padding - bounds.y);
+        rasterRoot.addChild(bodyShape);
+        app.renderer.render({ container: rasterRoot, target: texture, clear: true, clearColor: [0, 0, 0, 0] });
+        rasterRoot.destroy({ children: true });
+
+        this.bodyTexture = texture;
+        body = new Sprite(texture);
+        body.position.set(bounds.x - padding, bounds.y - padding);
+      } else {
+        bodyShape.destroy();
+      }
+    }
+    this.bodyG = body;
+    this.snakeMask.renderable = false;
+
+    // osu!droid crea un SliderTickSprite por cada nodo interior y usa
+    // `sliderscorepoint` de la skin (no sliderpoint10/30).
+    const tickTexture = skin?.texture('sliderscorepoint');
+    for (const tickTime of o.tickTimes) {
+      const tick = sliderTickPosition(o, tickTime);
+      if (!tick) continue;
+      const point = o.path.positionAt(tick.progress);
+      let sprite: Sprite | Graphics;
+      if (tickTexture) {
+        sprite = new Sprite(tickTexture);
+        sprite.anchor.set(0.5);
+        // osu!droid renders slider score points in gameplay-piece scale,
+        // rather than as a fixed half-size texture. This keeps their size
+        // proportional to Circle Size just like the head and tail pieces.
+        applyPieceScale(sprite, r);
+      } else {
+        const dot = new Graphics();
+        dot.circle(0, 0, 4).fill({ color: 0xffffff, alpha: 1 });
+        sprite = dot;
+        sprite.scale.set(pieceScale(r));
+      }
+      sprite.position.set(point.x, point.y);
+      sprite.alpha = 0;
+      this.tickLayer.addChild(sprite);
+      this.tickViews.push({ sprite, time: tickTime });
+    }
+
+    this.head.position.set(o.pos.x, o.pos.y);
+    const circleTexture = skin?.texture('sliderstartcircle') ?? skin?.texture('hitcircle');
+    const overlayTexture = skin?.texture('sliderstartcircleoverlay') ?? skin?.texture('hitcircleoverlay');
+    if (circleTexture) { const sp = new Sprite(circleTexture); sp.anchor.set(0.5); applyPieceScale(sp, r); sp.tint = color; this.headSprite = sp; this.head.addChild(sp); if (overlayTexture && skin?.config.hitCircleOverlayAboveNumber === false) { const overlay = new Sprite(overlayTexture); overlay.anchor.set(0.5); applyPieceScale(overlay, r); this.headOverlaySprite = overlay; this.head.addChild(overlay); } }
+    else this.head.addChild(makeDisc(color, r));
+    this.head.addChild(makeNumber(o.comboNumber, r, skin));
+    if (circleTexture && overlayTexture && skin?.config.hitCircleOverlayAboveNumber !== false) { const overlay = new Sprite(overlayTexture); overlay.anchor.set(0.5); applyPieceScale(overlay, r); this.headOverlaySprite = overlay; this.head.addChild(overlay); }
+    const approachTexture = skin?.texture('approachcircle');
+    if (approachTexture) { const sp = new Sprite(approachTexture); sp.anchor.set(0.5); fitSprite(sp, approachTexture, r * 2); sp.tint = skin?.config.approachCircleColor ?? color; this.approachBaseScale = sp.scale.x; this.approach = sp; }
+    else this.approach = makeApproach(color, r);
+    this.approach.position.set(o.pos.x, o.pos.y);
+
+    // The end circle belongs to the slider tail (the initial endpoint for an
+    // even number of spans), not to every repeat arrow.
+    const endTexture = skin?.texture('sliderendcircle');
+    const endOverlayTexture = skin?.texture('sliderendcircleoverlay');
+    if (endTexture) {
+      const end = new Container();
+      const endPos = o.path.positionAt(o.slides % 2 === 0 ? 0 : 1);
+      end.position.set(endPos.x, endPos.y);
+      const endSprite = new Sprite(endTexture); endSprite.anchor.set(0.5); applyPieceScale(endSprite, r); endSprite.tint = color;
+      this.endCapSprite = endSprite; end.addChild(endSprite);
+      if (endOverlayTexture) { const overlay = new Sprite(endOverlayTexture); overlay.anchor.set(0.5); applyPieceScale(overlay, r); this.endCapOverlay = overlay; end.addChild(overlay); }
+      this.endCap = end;
+    }
+
+    const ballTexture = skin?.texture('sliderb');
+    const ballG = ballTexture ? new Sprite(ballTexture) : new Graphics();
+    if (ballG instanceof Sprite) { ballG.anchor.set(0.5); applyPieceScale(ballG, r); if (skin?.config.allowSliderBallTint) ballG.tint = color; else if (skin?.config.sliderBallColor !== null && skin?.config.sliderBallColor !== undefined) ballG.tint = skin.config.sliderBallColor; this.ballBaseScaleX = ballG.scale.x; this.ballSprite = ballG; }
+    else { ballG.circle(0, 0, r * 0.9).fill({ color: 0xffffff, alpha: 0.9 }); ballG.circle(0, 0, r * 0.9).stroke({ width: r * 0.1, color, alpha: 1 }); }
+    this.followRing = new Graphics();
+    const followTexture = skin?.texture('sliderfollowcircle');
+    if (followTexture) {
+      const follow = new Sprite(followTexture);
+      follow.anchor.set(0.5);
+      // Droid skin sprites use the same osu!pixel -> screen scale as other
+      // gameplay pieces. Do not force every skin's follow-circle art into a
+      // synthetic 4.8r square; preserve its authored dimensions/aspect ratio.
+      applyPieceScale(follow, r);
+      this.followBaseScale = follow.scale.x;
+      this.followSprite = follow;
+      this.ball.addChild(follow);
+    }
+    else { this.followRing.circle(0, 0, r * 2.4).stroke({ width: r * 0.12, color: 0xffffff, alpha: 0.55 }); this.ball.addChild(this.followRing); }
+    this.ball.addChild(ballG);
+    // The follow ring is a contact indicator, not a permanent slider decoration.
+    if (this.followSprite) this.followSprite.visible = false;
+    else this.followRing.visible = false;
+    this.ball.visible = false;
+
+    this.arrowEnd = o.slides > 1 ? this.makeArrow(1, r, skin) : null;
+    this.arrowStart = o.slides > 2 ? this.makeArrow(0, r, skin) : null;
+    if (this.arrowEnd) this.arrowEndBaseScale = this.arrowEnd.scale.x;
+    if (this.arrowStart) this.arrowStartBaseScale = this.arrowStart.scale.x;
+
+    this.container.addChild(body, this.tickLayer);
+    if (this.arrowEnd) this.container.addChild(this.arrowEnd);
+    if (this.arrowStart) this.container.addChild(this.arrowStart);
+    if (this.endCap) this.container.addChild(this.endCap);
+    this.container.addChild(this.head, this.ball, this.approach);
+  }
+
+  private updateSnakeMask(progress: number): void {
+    const path = this.o.path;
+    const points = path.points;
+    this.snakeMask.clear();
+    if (!points.length) return;
+
+    const distance = path.length * clamp01(progress);
+    const cfg = this.skin?.config ?? defaultSkinConfig();
+    // sliderBodyWidth es un semiancho expresado en unidades de pieza
+    // (radio 64), igual que en sliderBodyLayers().
+    const radius = this.followRadius / 2.4;
+    const maskWidth = Math.max(
+      2,
+      Math.max(0, cfg.sliderBodyWidth) * radius / 64 * 2 + 8,
+    );
+
+    this.snakeMask.moveTo(points[0]!.x, points[0]!.y);
+
+    for (let i = 1; i < points.length; i++) {
+      if (path.cum[i]! <= distance) {
+        this.snakeMask.lineTo(points[i]!.x, points[i]!.y);
+        continue;
+      }
+
+      const a = points[i - 1]!;
+      const b = points[i]!;
+      const len = path.cum[i]! - path.cum[i - 1]!;
+      const f = len > 0 ? (distance - path.cum[i - 1]!) / len : 0;
+      this.snakeMask.lineTo(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f);
+      break;
+    }
+
+    this.snakeMask.stroke({
+      color: 0xffffff,
+      alpha: 1,
+      width: maskWidth,
+      cap: "round",
+      join: "round",
+    });
+  }
+
+  destroy(): void {
+    this.container.destroy({ children: true });
+    this.bodyTexture?.destroy(true);
+    this.bodyTexture = null;
+  }
+
+  /** Flecha de reversa en un extremo del camino apuntando hacia el interior. */
+  private makeArrow(atProgress: 0 | 1, r: number, skin: DroidSkin | null): Graphics | Sprite {
+    const path = this.o.path;
+    const p = path.positionAt(atProgress);
+    const q = path.positionAt(atProgress === 1 ? Math.max(0, 1 - 12 / Math.max(1, path.length)) : Math.min(1, 12 / Math.max(1, path.length)));
+    const texture = skin?.texture('reversearrow');
+    const g: Graphics | Sprite = texture ? new Sprite(texture) : new Graphics();
+    if (g instanceof Sprite) {
+      g.anchor.set(0.5);
+      applyPieceScale(g, r);
+    } else {
+      const s = r * 0.5;
+      g.poly([-s, -s * 0.8, s, 0, -s, s * 0.8]).fill({ color: 0xffffff, alpha: 0.95 });
+    }
+    g.position.set(p.x, p.y);
+    g.rotation = Math.atan2(q.y - p.y, q.x - p.x);
+    return g;
+  }
+
+  update(t: number): void {
+    const o = this.o;
+    const snakeProgress = this.hidden
+      ? 1
+      : clamp01(
+          (t - (o.time - this.preempt)) / Math.max(1, this.preempt),
+        );
+    this.updateSnakeMask(snakeProgress);
+    if (this.headSprite) this.headSprite.texture = this.skin?.textureAt('sliderstartcircle', t - (o.time - this.preempt)) ?? this.skin?.textureAt('hitcircle', t - (o.time - this.preempt)) ?? this.headSprite.texture;
+    if (this.headOverlaySprite) this.headOverlaySprite.texture = this.skin?.textureAt('sliderstartcircleoverlay', t - o.time) ?? this.skin?.textureAt('hitcircleoverlay', t - o.time) ?? this.headOverlaySprite.texture;
+    if (this.endCapSprite) this.endCapSprite.texture = this.skin?.texture('sliderendcircle') ?? this.endCapSprite.texture;
+    if (this.endCapOverlay) this.endCapOverlay.texture = this.skin?.texture('sliderendcircleoverlay') ?? this.endCapOverlay.texture;
+    if (this.ballSprite) this.ballSprite.texture = this.skin?.textureAt('sliderb', t) ?? this.ballSprite.texture;
+    if (this.followSprite) this.followSprite.texture = this.skin?.textureAt('sliderfollowcircle', t) ?? this.followSprite.texture;
+    if (this.approach instanceof Sprite) this.approach.texture = this.skin?.textureAt('approachcircle', t - (o.time - this.preempt)) ?? this.approach.texture;
+    const a = fadeInAlpha(t, o, this.preempt, this.fadeIn);
+    let alpha = a;
+    if (t > o.endTime) alpha = 1 - clamp01((t - o.endTime) / SLIDER_FADE_OUT_MS);
+    this.container.alpha = alpha;
+
+    // En el cliente oficial el tick entra desde 0.5x con un pequeño rebote,
+    // permanece visible hasta su instante y se desvanece durante 150 ms.
+    for (const tick of this.tickViews) {
+      const elapsed = t - (tick.time - this.preempt);
+      const appear = clamp01(elapsed / 150);
+      const fadeOutDuration = Math.min(Math.max(0, this.preempt - 150), 1000);
+      const fadeOutStart = tick.time - fadeOutDuration;
+      const fadeOut = this.hidden && fadeOutDuration > 0
+        ? clamp01((t - fadeOutStart) / fadeOutDuration)
+        : clamp01((t - tick.time) / 150);
+      const eased = 1 - Math.pow(1 - appear, 3);
+      tick.sprite.alpha = appear * (1 - fadeOut);
+      tick.sprite.scale.set(0.5 + 0.5 * eased);
+    }
+
+    if (this.hidden) {
+      // HD: el cuerpo aparece y se desvanece a lo largo del slider; la cabeza como un círculo HD; sin aproximación
+      const fadeIn = clamp01((t - (o.time - this.preempt)) / (0.4 * this.preempt));
+      this.container.alpha = t > o.endTime ? 0 : 1;
+      const bodyAlpha = t < o.time ? fadeIn : 1 - clamp01((t - o.time) / Math.max(1, o.endTime - o.time));
+      this.bodyG.alpha = bodyAlpha;
+      if (this.arrowEnd) this.arrowEnd.alpha = bodyAlpha;
+      if (this.arrowStart) this.arrowStart.alpha = bodyAlpha;
+      this.head.alpha = t < o.time ? hiddenAlpha(t, o.time, this.preempt) : 0;
+      this.head.scale.set(1);
+      this.approach.visible = false;
+    } else
+    // cabeza: desaparece al llegar el hit
+    if (t < o.time) {
+      this.head.alpha = 1;
+      this.head.scale.set(1);
+      this.approach.visible = true;
+      const remaining = clamp01((o.time - t) / this.preempt);
+      this.approach.scale.set(this.approachBaseScale * (1 + (3 * this.approachScaleRatio - 1) * remaining));
+    } else {
+      const p = clamp01((t - o.time) / HIT_FADE_MS);
+      this.approach.visible = false;
+      this.head.alpha = 1 - p;
+      this.head.scale.set(1 + 0.4 * p);
+    }
+
+    const sliding = t >= o.time && t <= o.endTime;
+    this.ball.visible = sliding;
+    const u = (t - o.time) / o.slideDuration;
+    const idx = Math.min(o.slides - 1, Math.max(0, Math.floor(u)));
+    if (sliding) {
+      const frac = clamp01(u - idx);
+      const pos = o.path.positionAt(idx % 2 === 0 ? frac : 1 - frac);
+      this.ball.position.set(pos.x, pos.y);
+      if (this.ballSprite && this.skin?.config.sliderBallFlip !== false) this.ballSprite.scale.x = this.ballBaseScaleX * (idx % 2 === 0 ? 1 : -1);
+      const followed = this.cursorIsFollowing(t, pos.x, pos.y, this.followRadius);
+      // El follow circle da un pequeño rebote al recoger un tick, como en osu! PC.
+      // La envolvente usa el reloj del beatmap, así que no depende del FPS de render.
+      let tickPulse = 0;
+      if (followed) {
+        for (const tick of this.tickViews) {
+          const elapsed = t - tick.time;
+          if (elapsed < 0 || elapsed > 190) continue;
+          if (!this.cursorIsFollowing(tick.time, tick.sprite.x, tick.sprite.y, this.followRadius)) continue;
+          const phase = elapsed / 190;
+          tickPulse = Math.max(tickPulse, Math.sin(Math.PI * phase) * (1 - phase));
+        }
+      }
+      if (this.followSprite) {
+        this.followSprite.scale.set(this.followBaseScale * (1 + 0.22 * tickPulse));
+        this.followSprite.visible = followed;
+      } else {
+        this.followRing.scale.set(1 + 0.22 * tickPulse);
+        this.followRing.visible = followed;
+      }
+    } else {
+      if (this.followSprite) this.followSprite.visible = false;
+      else this.followRing.visible = false;
+    }
+
+    // Only the next repeat endpoint is marked. Future reversals must not
+    // show both arrows at once on long sliders.
+    const current = sliding ? idx : 0;
+    const hasRepeatAhead = t <= o.endTime && current < o.slides - 1;
+    if (this.arrowEnd) {
+      this.arrowEnd.visible = hasRepeatAhead && current % 2 === 0;
+      const untilReverse = o.time + (current + 1) * o.slideDuration - t;
+      const pulse = this.arrowEnd.visible && untilReverse >= 0 && untilReverse < 220
+        ? Math.sin(Math.PI * (1 - untilReverse / 220)) : 0;
+      this.arrowEnd.scale.set(this.arrowEndBaseScale * (1 + 0.12 * pulse));
+    }
+    if (this.arrowStart) {
+      this.arrowStart.visible = hasRepeatAhead && current % 2 === 1;
+      const untilReverse = o.time + (current + 1) * o.slideDuration - t;
+      const pulse = this.arrowStart.visible && untilReverse >= 0 && untilReverse < 220
+        ? Math.sin(Math.PI * (1 - untilReverse / 220)) : 0;
+      this.arrowStart.scale.set(this.arrowStartBaseScale * (1 + 0.12 * pulse));
+    }
+  }
+}
+
+class SpinnerView implements View {
+  readonly container = new Container();
+  private readonly effectLayer = new Container();
+  private readonly rotatingLayers: { sprite: Sprite; speed: number; role: 'glow' | 'middle' | 'rotating' }[] = [];
+  private readonly ring: Graphics | Sprite;
+  private readonly approach: Graphics | Sprite;
+  private readonly background: Sprite | null;
+  private readonly metre: Sprite | null;
+  private readonly clear: Sprite | null;
+  private readonly spin: Sprite | null;
+  private readonly rpmLabel: Sprite | null;
+  private readonly rpmValue: Text;
+  private readonly approachBaseScale: number;
+  private readonly modern: boolean;
+
+  constructor(
+    private readonly o: Spinner,
+    private readonly preempt: number,
+    private readonly skin: DroidSkin | null = null,
+    private readonly cursorAngleAt: (t: number) => number | null = () => null,
+    private readonly fulfilled = false,
+  ) {
+    this.container.position.set(256, 192);
+    this.container.addChild(this.effectLayer);
+    const bgTexture = skin?.texture('spinnerbackground');
+    this.background = bgTexture ? new Sprite(bgTexture) : null;
+    if (this.background && bgTexture) {
+      this.background.anchor.set(0.5);
+      // spinner-background is screen artwork (often 16:9), not a 512x384
+      // playfield sprite. Scale in field coordinates so it covers the full stage.
+      const fit = Math.max(VIEW_W / Math.max(1, bgTexture.width), VIEW_H / Math.max(1, bgTexture.height)) / FIELD_SCALE;
+      this.background.scale.set(fit);
+      if (skin?.config.spinnerBackgroundColor !== null && skin?.config.spinnerBackgroundColor !== undefined) this.background.tint = skin.config.spinnerBackgroundColor;
+    }
+    const metreTexture = skin?.texture('spinnermetre');
+    this.metre = metreTexture ? new Sprite(metreTexture) : null;
+    if (this.metre) {
+      this.metre.anchor.set(0.5);
+      // spinner-metre shares the full-screen coordinate space of the legacy
+      // background artwork and must stay aligned with it.
+      const fit = Math.max(VIEW_W / Math.max(1, metreTexture!.width), VIEW_H / Math.max(1, metreTexture!.height)) / FIELD_SCALE;
+      this.metre.scale.set(fit);
+    }
+
+    const ringTexture = skin?.texture('spinnercircle');
+    this.ring = ringTexture ? new Sprite(ringTexture) : new Graphics();
+    if (this.ring instanceof Graphics) this.ring.circle(0, 0, 166.5).stroke({ width: 6, color: 0xffffff, alpha: 0.5 });
+    else { this.ring.anchor.set(0.5); this.ring.scale.set(1); }
+
+    const approachTexture = skin?.texture('spinnerapproachcircle');
+    this.approach = approachTexture ? new Sprite(approachTexture) : new Graphics();
+    if (this.approach instanceof Graphics) this.approach.circle(0, 0, 192).stroke({ width: 4, color: skin?.config.spinnerApproachCircleColor ?? 0xffffff, alpha: 0.9 });
+    else { this.approach.anchor.set(0.5); this.approach.scale.set(1); this.approach.tint = skin?.config.spinnerApproachCircleColor ?? 0xffffff; }
+    this.approachBaseScale = this.approach instanceof Sprite ? this.approach.scale.x : 1;
+    this.ring.position.set(0, 6.5);
+    this.approach.position.set(0, 6.5);
+
+    const dot = new Graphics();
+    dot.circle(0, 0, 5).fill({ color: 0xffffff, alpha: 0.8 });
+    const clearTexture = skin?.texture('spinnerclear') ?? (skin?.config.version === '1.0' ? skin?.texture('spinnerosu') : undefined);
+    const spinTexture = skin?.texture('spinnerspin');
+    this.spin = spinTexture ? new Sprite(spinTexture) : null;
+    if (this.spin) { this.spin.anchor.set(0.5); this.spin.scale.set(1); this.spin.position.set(0, 92.5); this.spin.visible = false; }
+    this.clear = clearTexture ? new Sprite(clearTexture) : null;
+    if (this.clear) { this.clear.anchor.set(0.5); this.clear.scale.set(1); this.clear.position.set(0, -83.5); this.clear.visible = false; }
+    const rpmTexture = skin?.texture('spinnerrpm');
+    this.rpmLabel = rpmTexture ? new Sprite(rpmTexture) : null;
+    if (this.rpmLabel) { this.rpmLabel.anchor.set(0.5); this.rpmLabel.position.set(0, -176); }
+    this.rpmValue = new Text({ text: '0', style: { fill: 0xffffff, fontSize: 20, fontWeight: '700', fontFamily: 'sans-serif' } });
+    this.rpmValue.anchor.set(0.5);
+    this.rpmValue.position.set(0, -148);
+
+    // A skin with spinner-background uses the legacy spinner. Otherwise use
+    // the modern layers in the same back-to-front order as osu!'s skin system.
+    const hasOldAssets = !!this.background || !!skin?.texture('spinnercircle') || !!this.metre;
+    const hasModernAssets = ['spinnerglow', 'spinnerbottom', 'spinnertop', 'spinnermiddle2', 'spinnermiddle']
+      .some((name) => !!skin?.texture(name));
+    this.modern = !hasOldAssets && hasModernAssets;
+    if (this.background) this.effectLayer.addChild(this.background);
+    if (this.modern) {
+      const layers: { name: string; speed: number; role: 'glow' | 'middle' | 'rotating' }[] = [
+        { name: 'spinnerglow', speed: 0, role: 'glow' },
+        { name: 'spinnerbottom', speed: 0.35, role: 'rotating' },
+        { name: 'spinnertop', speed: 0.75, role: 'rotating' },
+        { name: 'spinnermiddle2', speed: 1, role: 'rotating' },
+        { name: 'spinnermiddle', speed: 0, role: 'middle' },
+      ];
+      for (const layer of layers) {
+        const texture = skin?.texture(layer.name);
+        if (!texture) continue;
+        const sprite = new Sprite(texture);
+        sprite.anchor.set(0.5);
+        sprite.scale.set(0.5);
+        sprite.position.set(0, 6.5);
+        this.rotatingLayers.push({ sprite, speed: layer.speed, role: layer.role });
+        this.effectLayer.addChild(sprite);
+      }
+    } else {
+      this.effectLayer.addChild(this.ring);
+    }
+    this.effectLayer.addChild(this.approach);
+    if (!this.modern && this.metre) this.effectLayer.addChild(this.metre);
+    if (this.spin) this.container.addChild(this.spin);
+    if (this.clear) this.container.addChild(this.clear);
+    if (this.rpmLabel) this.container.addChild(this.rpmLabel);
+    this.container.addChild(this.rpmValue);
+    this.effectLayer.addChild(dot);
+  }
+
+  update(t: number): void {
+    const o = this.o;
+    if (this.ring instanceof Sprite) this.ring.texture = this.skin?.textureAt('spinnercircle', t - this.o.time) ?? this.ring.texture;
+    if (this.approach instanceof Sprite) this.approach.texture = this.skin?.textureAt('spinnerapproachcircle', t - (this.o.time - this.preempt)) ?? this.approach.texture;
+    const fadeIn = Math.max(1, this.preempt * 2 / 3);
+    const fade = clamp01((t - (o.time - this.preempt)) / fadeIn);
+    const out = t > o.endTime ? 1 - clamp01((t - o.endTime) / 200) : 1;
+    this.container.alpha = fade;
+    this.effectLayer.alpha = out;
+    const progress = clamp01((t - o.time) / Math.max(1, o.endTime - o.time));
+    // spinner-spin is a short start cue, not a permanently visible layer.
+    if (this.spin) { this.spin.visible = t >= o.time && t < o.time + 350; this.spin.alpha = this.spin.visible ? 1 - clamp01((t - o.time) / 350) : 0; }
+    this.approach.scale.set(this.approachBaseScale * (t < o.time ? 1 : 1 - progress));
+    const cursorAngle = this.cursorAngleAt(t);
+    const earlierAngle = this.cursorAngleAt(t - SPINNER_RPM_SAMPLE_MS);
+    let rpm = 0;
+    if (cursorAngle !== null) {
+      if (this.ring instanceof Sprite) this.ring.rotation = cursorAngle;
+      for (const layer of this.rotatingLayers) {
+        if (layer.role === 'rotating') layer.sprite.rotation = cursorAngle * layer.speed;
+      }
+    }
+    if (cursorAngle !== null && earlierAngle !== null && t >= o.time && t <= o.endTime) {
+      let delta = cursorAngle - earlierAngle;
+      while (delta > Math.PI) delta -= Math.PI * 2;
+      while (delta < -Math.PI) delta += Math.PI * 2;
+      rpm = Math.abs(delta) * 60000 / (SPINNER_RPM_SAMPLE_MS * Math.PI * 2);
+    }
+    this.rpmValue.text = `${Math.round(rpm)}`;
+    this.rpmValue.visible = t >= o.time && t <= o.endTime;
+    if (this.rpmLabel) this.rpmLabel.visible = this.rpmValue.visible;
+    for (const layer of this.rotatingLayers) {
+      if (layer.role === 'middle') {
+        const channel = Math.round(255 - 190 * progress);
+        layer.sprite.tint = (255 << 16) | (channel << 8) | channel;
+      } else if (layer.role === 'glow') {
+        layer.sprite.tint = 0x80eaff;
+        layer.sprite.alpha = 0.15 + progress * 0.65;
+      }
+    }
+    if (this.clear) {
+      const showClear = this.fulfilled && t >= o.endTime + 200;
+      this.clear.visible = showClear;
+      this.clear.alpha = showClear ? clamp01((t - (o.endTime + 200)) / 200) : 0;
+    }
+  }
+}
+
+export class PlayfieldRenderer {
+  private readonly field = new Container();
+  /** HUD en coordenadas de pantalla (1280×720): las anclas de skin.json se refieren a la pantalla, no al campo de juego. */
+  private readonly hud = new Container();
+  private readonly scoreDigits = new Container();
+  private readonly scoreText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 36, fontWeight: '700', fontFamily: 'sans-serif' } });
+  private readonly objects = new Container();
+  private readonly trail = new Graphics();
+  private readonly cursor = new Graphics();
+  private readonly skinCursorTrailLayer = new Container();
+  private skinCursorTrailSprites: Sprite[] = [];
+  private readonly skinCursorLayer = new Container();
+  private skinCursorSprites: Sprite[] = [];
+  private skinCursorMiddles: Sprite[] = [];
+  private readonly bg = new Sprite();
+  private views = new Map<number, View>();
+  private map: Beatmap | null = null;
+  private track: CursorTrack | null = null;
+  private fingers: FingerTrack | null = null;
+  private preempt = 600;
+  private fadeIn = 400;
+  private approachScaleRatio = 1;
+  private radius = 36;
+  private fx: ModEffects | null = null;
+  private skin: DroidSkin | null = null;
+  private readonly dark = new Graphics();
+  private judgments: JudgmentEvent[] | null = null;
+  private readonly popups = new Container();
+  private readonly popupViews = new Map<number, Text>();
+  private readonly popupSpriteViews = new Map<number, Sprite>();
+  private readonly comboDigits = new Container();
+  private readonly hitErrorMeter = new Graphics();
+  private readonly progressMeter = new Graphics();
+  private readonly avgOffsetText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 16, fontWeight: '700', fontFamily: 'sans-serif' } });
+  private readonly urText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 16, fontWeight: '700', fontFamily: 'sans-serif' } });
+  private readonly skinOverlay = new Container();
+  /** `HUDHealthBar`: fondo, relleno recortado por máscara, marcador y destello (coordenadas lógicas de la skin). */
+  private readonly healthBar = new Container();
+  private readonly hbBg = new Sprite();
+  private readonly hbBgFallback = new Graphics();
+  private readonly hbFill = new Sprite();
+  private readonly hbFillFallback = new Graphics();
+  private readonly hbMask = new Graphics();
+  private readonly hbMarker = new Sprite();
+  private readonly hbMarkerFallback = new Graphics();
+  private readonly hbExplode = new Sprite();
+  private stats: StatTimeline | null = null;
+  private scoreSeries: RollingSeries | null = null;
+  private accSeries: RollingSeries | null = null;
+  private readonly comboFont = new HudFont();
+  private readonly comboPopFont = new HudFont();
+  private readonly scoreFont = new HudFont();
+  private readonly accFont = new HudFont();
+  /** `HUDPPCounter`: «NNNdpp» con los glifos de la skin (solo si `skin.json` lista `pp_counter`). */
+  private readonly ppFont = new HudFont();
+  private readonly ppText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 28, fontWeight: '700', fontFamily: 'sans-serif' } });
+  private ppSeries: RollingSeries | null = null;
+  private readonly comboText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 44, fontWeight: '700', fontFamily: 'sans-serif' } });
+  private readonly accText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 28, fontWeight: '700', fontFamily: 'sans-serif' } });
+
+  private constructor(readonly app: Application) {
+    this.bg.alpha = 0.22;
+    this.bg.visible = false;
+    this.field.scale.set(FIELD_SCALE);
+    this.field.position.set((VIEW_W - 512 * FIELD_SCALE) / 2, (VIEW_H - 384 * FIELD_SCALE) / 2);
+    this.objects.sortableChildren = true;
+    this.field.addChild(this.objects, this.popups, this.trail, this.skinCursorTrailLayer, this.cursor, this.skinCursorLayer);
+    this.hbMarker.anchor.set(0.5);
+    this.hbExplode.anchor.set(0.5);
+    this.hbFill.mask = this.hbMask;
+    this.hbFillFallback.mask = this.hbMask;
+    this.healthBar.addChild(this.hbBg, this.hbBgFallback, this.hbFill, this.hbFillFallback, this.hbMask, this.hbMarkerFallback, this.hbMarker, this.hbExplode);
+    this.healthBar.visible = false;
+    this.hud.addChild(this.healthBar, this.comboFont.container, this.comboPopFont.container, this.scoreFont.container, this.accFont.container, this.ppFont.container, this.comboDigits, this.comboText, this.scoreDigits, this.scoreText, this.accText, this.ppText, this.hitErrorMeter, this.progressMeter, this.urText, this.avgOffsetText);
+    this.scoreText.visible = false;
+    this.scoreDigits.visible = false;
+    this.comboText.visible = false;
+    this.accText.visible = false;
+    this.hitErrorMeter.visible = false;
+    this.progressMeter.visible = false;
+    this.urText.visible = false;
+    this.avgOffsetText.visible = false;
+    this.dark.visible = false;
+    app.stage.addChild(this.bg, this.field, this.dark, this.skinOverlay, this.hud);
+  }
+
+  /**
+   * `resolution` escala los píxeles del canvas sin cambiar la composición lógica de 1280×720
+   * (1,5 = 1920×1080). `preserveDrawingBuffer` permite leer el canvas tras dibujar (render offline).
+   */
+  static async create(host: HTMLElement, opts: { resolution?: number; preserveDrawingBuffer?: boolean; autoStart?: boolean } = {}): Promise<PlayfieldRenderer> {
+    const app = new Application();
+    await app.init({
+      width: VIEW_W,
+      height: VIEW_H,
+      background: 0x0b0b12,
+      antialias: true,
+      resolution: opts.resolution ?? 1,
+      preference: 'webgl',
+      preserveDrawingBuffer: opts.preserveDrawingBuffer ?? false,
+      autoStart: opts.autoStart ?? true,
+    });
+    host.appendChild(app.canvas);
+    return new PlayfieldRenderer(app);
+  }
+
+  setSkin(skin: DroidSkin | null): void {
+    this.skin = skin;
+    this.skinOverlay.removeChildren().forEach((child) => child.destroy());
+    for (const popup of this.popupViews.values()) popup.destroy();
+    this.popupViews.clear();
+    for (const popup of this.popupSpriteViews.values()) popup.destroy();
+    this.popupSpriteViews.clear();
+    this.comboDigits.removeChildren().forEach((child) => child.destroy());
+    this.comboDigits.visible = false;
+    for (const child of this.skinCursorLayer.removeChildren()) child.destroy();
+    for (const child of this.skinCursorTrailLayer.removeChildren()) child.destroy();
+    this.skinCursorTrailSprites = [];
+    this.skinCursorSprites = [];
+    this.skinCursorMiddles = [];
+    if (this.map && this.track) this.setScene(this.map, this.track, this.fingers, this.fx);
+  }
+
+  setBackground(texture: Texture | null): void {
+    if (!texture) {
+      this.bg.visible = false;
+      return;
+    }
+    this.bg.texture = texture;
+    const s = Math.max(VIEW_W / texture.width, VIEW_H / texture.height);
+    this.bg.scale.set(s);
+    this.bg.position.set((VIEW_W - texture.width * s) / 2, (VIEW_H - texture.height * s) / 2);
+    this.bg.visible = true;
+  }
+
+  /** `fingers` != null: cursores tipo táctil (solo visibles mientras el dedo toca); si no, cursor continuo. */
+  setScene(map: Beatmap, track: CursorTrack, fingers: FingerTrack | null = null, fx: ModEffects | null = null): void {
+    this.clearViews();
+    this.map = map;
+    this.track = track;
+    this.fingers = fingers;
+    const eff = fx ?? computeModEffects(map.difficulty, []);
+    this.fx = eff;
+    this.preempt = eff.preempt;
+    this.fadeIn = eff.fadeIn;
+    this.approachScaleRatio = eff.approachScaleRatio;
+    this.radius = eff.radius;
+    this.dark.visible = eff.flashlight;
+    this.dark.clear();
+  }
+
+  /** Activa (o desactiva con null) el HUD y los juicios calculados desde un replay. */
+  setJudgments(events: JudgmentEvent[] | null): void {
+    this.judgments = events;
+    this.comboText.visible = events !== null;
+    this.comboDigits.visible = false;
+    this.comboDigits.removeChildren().forEach((c) => c.destroy());
+    this.accText.visible = events !== null;
+    this.scoreText.visible = events !== null;
+    this.scoreDigits.removeChildren().forEach((c) => c.destroy());
+    this.scoreDigits.visible = false;
+    for (const t of this.popupViews.values()) t.destroy();
+    this.popupViews.clear();
+    for (const sprite of this.popupSpriteViews.values()) sprite.destroy();
+    this.popupSpriteViews.clear();
+  }
+
+  /** Estadísticas nativas (StatisticV2): combo, puntuación y precisión del HUD salen de aquí. */
+  setPp(pp: PpTimeline | null): void {
+    this.ppSeries = pp ? new RollingSeries(pp.samples.map((x) => ({ time: x.time, value: x.value })), 0) : null;
+  }
+
+  setStats(tl: StatTimeline | null): void {
+    this.stats = tl;
+    this.scoreSeries = tl ? new RollingSeries(tl.times.map((time, i) => ({ time, value: tl.snaps[i]!.score })), 0) : null;
+    this.accSeries = tl ? new RollingSeries(tl.times.map((time, i) => ({ time, value: tl.snaps[i]!.accuracy })), 1) : null;
+  }
+
+  private drawHud(t: number): void {
+    this.drawHealthBar(t);
+    const ev = this.judgments;
+    if (!ev) {
+      this.hitErrorMeter.visible = false;
+      this.progressMeter.visible = false;
+      this.urText.visible = false;
+    this.avgOffsetText.visible = false;
+      this.ppFont.container.visible = false;
+      this.ppText.visible = false;
+      return;
+    }
+    const st = stateAt(ev, t);
+    const activeSkin = this.skin;
+    const comboLayout = activeSkin?.hudItem('combo_counter') ?? HUD_DEFAULTS.combo_counter!;
+    const accuracyLayout = activeSkin?.hudItem('accuracy_counter') ?? HUD_DEFAULTS.accuracy_counter!;
+    const ss = this.stats ? statsAt(this.stats, t) : st;
+    this.drawCombo(t, ss.combo, comboLayout);
+    this.drawAccuracy(t, ss.accuracy, accuracyLayout);
+    this.drawScore(t, ss.score);
+    this.drawPp(t);
+
+    const live = new Set<number>();
+    for (const e of recentEvents(ev, t, JUDGMENT_MS)) {
+      if (!e.affectsAccuracy) continue;
+      live.add(e.index);
+      const visualKey = e.grade === 'h300' ? 'hit300' : e.grade === 'h100' ? 'hit100' : e.grade === 'h50' ? 'hit50' : 'hit0';
+      const texture = activeSkin?.texture(visualKey);
+      if (texture) {
+        let sprite = this.popupSpriteViews.get(e.index);
+        if (!sprite) {
+          sprite = new Sprite(texture);
+          sprite.anchor.set(0.5);
+          fitSprite(sprite, texture, this.radius * 1.65);
+          sprite.position.set(e.x, e.y);
+          this.popups.addChild(sprite);
+          this.popupSpriteViews.set(e.index, sprite);
+        }
+        sprite.texture = activeSkin?.textureAt(visualKey, t - e.time) ?? texture;
+        const f = clamp01((t - e.time) / JUDGMENT_MS);
+        sprite.alpha = 1 - f;
+        sprite.y = e.y - 12 * f;
+      } else {
+        let txt = this.popupViews.get(e.index);
+        if (!txt) {
+          const style = JUDGMENT_STYLE[e.grade]!;
+          txt = new Text({ text: style.label, style: { fill: style.color, fontSize: 18, fontWeight: '700', fontFamily: 'sans-serif' } });
+          txt.anchor.set(0.5);
+          txt.position.set(e.x, e.y);
+          this.popups.addChild(txt);
+          this.popupViews.set(e.index, txt);
+        }
+        const f = clamp01((t - e.time) / JUDGMENT_MS);
+        txt.alpha = 1 - f;
+        txt.y = e.y - 12 * f;
+      }
+    }
+    for (const [i, txt] of this.popupViews) {
+      if (!live.has(i)) { txt.destroy(); this.popupViews.delete(i); }
+    }
+    for (const [i, sprite] of this.popupSpriteViews) {
+      if (!live.has(i)) { sprite.destroy(); this.popupSpriteViews.delete(i); }
+    }
+
+    // The error meter and UR use only verified circle offsets. Slider/spinner
+    // timing fields are not treated as hit-error samples because their meaning
+    // is not established by the current replay parser.
+    const errors = ev.slice(0, st.count).filter((event) => event.errorMs !== null && event.errorMs !== undefined).map((event) => event.errorMs!);
+    const meterLayout = activeSkin?.hudItem('hit_error_meter') ?? HUD_DEFAULTS.hit_error_meter!;
+    this.hitErrorMeter.clear();
+    const meterWidth = 300;
+    const meterHeight = 18;
+    // Escala del medidor = ventana del 50 del replay (OD y mods), con bandas 300/100/50 como en los clientes de osu!.
+    const w = this.fx?.windows ?? { h300: 50, h100: 100, h50: 150 };
+    const half = meterWidth / 2;
+    const band = (ms: number, color: number, alpha: number, height: number): void => {
+      const bw = (Math.min(ms, w.h50) / w.h50) * half;
+      this.hitErrorMeter.rect(half - bw, (meterHeight - height) / 2, bw * 2, height).fill({ color, alpha });
+    };
+    band(w.h50, 0xf0c040, 0.55, 5);
+    band(w.h100, 0x88e070, 0.6, 5);
+    band(w.h300, 0x66ccff, 0.7, 5);
+    this.hitErrorMeter.rect(half - 1, 1, 2, meterHeight - 2).fill({ color: 0xffffff, alpha: 0.9 });
+    for (const error of errors.slice(-40)) {
+      const x = half + Math.max(-1, Math.min(1, error / w.h50)) * half;
+      this.hitErrorMeter.rect(x - 1, 1, 2, meterHeight - 2).fill({ color: 0xffffff, alpha: 0.6 });
+    }
+    placeHudContainer(this.hitErrorMeter as unknown as Container, meterLayout, meterWidth, meterHeight);
+    this.hitErrorMeter.visible = errors.length > 0;
+
+    // `HUDUnstableRateCounter` («UR: 0.00») y `HUDAverageOffsetCounter` («Avg offset: Nms»): valores de `StatisticV2`
+    // (`addHitOffset`), visibles desde el inicio. Como en el cliente, solo existen si el HUD de la skin los lista
+    // (o si la skin no define `HUD` y rige `HUDSkinData.Default`, que los incluye).
+    const defaultHud = !activeSkin || activeSkin.config.hudLayout.length === 0;
+    const urLayout = activeSkin?.hudItem('ur_counter') ?? (defaultHud ? HUD_DEFAULTS.ur_counter : undefined);
+    this.urText.visible = !!urLayout;
+    if (urLayout) {
+      this.urText.text = `UR: ${(this.stats ? statsAt(this.stats, t).unstableRate : 0).toFixed(2)}`;
+      placeHudText(this.urText, urLayout);
+    }
+    const avgLayout = activeSkin?.hudItem('avg_offset_counter') ?? (defaultHud ? HUD_DEFAULTS.avg_offset_counter : undefined);
+    this.avgOffsetText.visible = !!avgLayout;
+    if (avgLayout) {
+      this.avgOffsetText.text = `Avg offset: ${Math.round(this.stats ? statsAt(this.stats, t).averageHitOffset : 0)}ms`;
+      placeHudText(this.avgOffsetText, avgLayout);
+    }
+
+    const progressLayout = activeSkin?.hudItem('linear_song_progress') ?? HUD_DEFAULTS.linear_song_progress!;
+    const first = this.map?.hitObjects[0]?.time ?? 0;
+    const last = this.map?.hitObjects[this.map.hitObjects.length - 1]?.endTime ?? first + 1;
+    const progress = clamp01((t - first) / Math.max(1, last - first));
+    this.progressMeter.clear();
+    const progressWidth = 180;
+    this.progressMeter.roundRect(0, 0, progressWidth, 3, 1.5).fill({ color: 0xffffff, alpha: 0.18 });
+    this.progressMeter.roundRect(0, 0, progressWidth * progress, 3, 1.5).fill({ color: activeSkin?.config.sliderBorderColor ?? 0x64c8c8, alpha: 0.95 });
+    placeHudContainer(this.progressMeter as unknown as Container, progressLayout, progressWidth, 3);
+    this.progressMeter.visible = true;
+  }
+
+  /**
+   * `HUDHealthBar`: el HP sale de la línea de tiempo de `StatisticV2` (golpes + drenaje), no del replay.
+   * Estilo nuevo si existen `scorebar-bg` y `scorebar-marker`; si no, el clásico (`scorebar-ki*`).
+   */
+  private drawHealthBar(t: number): void {
+    const tl = this.stats;
+    const map = this.map;
+    const bar = this.healthBar;
+    if (!tl || !map) { bar.visible = false; return; }
+    const rate = this.fx?.rate ?? 1;
+    const s = healthBarState(tl, t, rate, map.breaks);
+    bar.visible = s.visible;
+    if (!s.visible) return;
+
+    const skin = this.skin;
+    const bgTex = skin?.texture('scorebarbg');
+    const markerTex = skin?.texture('scorebarmarker');
+    const newStyle = !!bgTex && !!markerTex;
+    const colourFirst = skin?.texture('scorebarcolour');
+    const fillPos = newStyle ? { x: 7.5 * 1.6, y: 7.8 * 1.6 } : { x: 3 * 1.6, y: 10 * 1.6 };
+
+    // Fondo (y, sin skin, un marco genérico del mismo orden de tamaño).
+    const FALLBACK_W = 336, FALLBACK_H = 36, FALLBACK_FILL_W = 312, FALLBACK_FILL_H = 11;
+    const bgW = bgTex ? bgTex.width : FALLBACK_W;
+    const bgH = bgTex ? bgTex.height : FALLBACK_H;
+    this.hbBg.visible = !!bgTex;
+    if (bgTex) this.hbBg.texture = bgTex;
+    this.hbBgFallback.visible = !bgTex;
+    if (!bgTex) { this.hbBgFallback.clear(); this.hbBgFallback.roundRect(0, 0, FALLBACK_W, FALLBACK_H, 6).fill({ color: 0x000000, alpha: 0.45 }); }
+
+    // Relleno: ancho del primer fotograma, recortado a `fill` (equivale a `fillClear` + prueba de profundidad).
+    const fillW = colourFirst ? colourFirst.width : FALLBACK_FILL_W;
+    const fillH = colourFirst ? colourFirst.height : FALLBACK_FILL_H;
+    const fx0 = colourFirst ? fillPos.x : (newStyle ? fillPos.x : 12);
+    const fy0 = colourFirst ? fillPos.y : (newStyle ? fillPos.y : 12.5);
+    const shownW = fillW * s.fill;
+    this.hbMask.clear();
+    if (shownW > 0.01) this.hbMask.rect(fx0, fy0, shownW, fillH).fill(0xffffff);
+    const tint = newStyle ? ((Math.round(s.tint.r * 255) << 16) | (Math.round(s.tint.gb * 255) << 8) | Math.round(s.tint.gb * 255)) : 0xffffff;
+    this.hbFill.visible = !!colourFirst && shownW > 0.01;
+    if (colourFirst) {
+      this.hbFill.texture = skin!.textureAt('scorebarcolour', t / rate) ?? colourFirst;
+      this.hbFill.position.set(fx0, fy0);
+      this.hbFill.tint = tint;
+    }
+    this.hbFillFallback.visible = !colourFirst && shownW > 0.01;
+    if (!colourFirst) {
+      this.hbFillFallback.clear();
+      this.hbFillFallback.rect(fx0, fy0, fillW, fillH).fill({ color: tint, alpha: 0.95 });
+    }
+
+    // Marcador: x = borde visible del relleno; en estilo nuevo, centrado en vertical sobre el relleno.
+    const mx = fx0 + shownW;
+    const my = fy0 + (newStyle ? fillH / 2 : 0);
+    const oldMarkerTex = s.hp < 0.2 ? skin?.texture('scorebarkidanger2') : s.hp < 0.5 ? skin?.texture('scorebarkidanger') : skin?.texture('scorebarki');
+    const marker = newStyle ? markerTex : oldMarkerTex;
+    this.hbMarker.visible = !!marker;
+    this.hbMarkerFallback.visible = !marker;
+    if (marker) {
+      this.hbMarker.texture = marker;
+      this.hbMarker.position.set(mx, my);
+      this.hbMarker.scale.set(s.bulge);
+      this.hbMarker.tint = newStyle ? tint : 0xffffff;
+      this.hbMarker.blendMode = newStyle && !s.markerAdditive ? 'normal' : 'add';
+    } else {
+      this.hbMarkerFallback.clear();
+      this.hbMarkerFallback.circle(0, 0, 7).fill({ color: tint, alpha: 1 });
+      this.hbMarkerFallback.position.set(mx, my);
+      this.hbMarkerFallback.scale.set(s.bulge);
+    }
+
+    // Destello al golpear una nota (`flash`): usa la textura del marcador (estilo clásico: `scorebar-ki`).
+    const flashTex = newStyle ? markerTex : skin?.texture('scorebarki');
+    this.hbExplode.visible = !!flashTex && s.explode !== null;
+    if (flashTex && s.explode) {
+      this.hbExplode.texture = flashTex;
+      this.hbExplode.position.set(mx, my);
+      this.hbExplode.scale.set(s.explode.scale);
+      this.hbExplode.alpha = s.explode.alpha;
+      this.hbExplode.tint = 0xffffff;
+      this.hbExplode.blendMode = s.explode.epic ? 'add' : 'normal';
+    }
+
+    const layout = skin?.hudItem('health_bar') ?? HUD_DEFAULTS.health_bar!;
+    const origin = anchorFractions(layout.origin);
+    const anchor = hudAnchorPoint(layout.anchor);
+    bar.pivot.set(bgW * origin.x, bgH * origin.y);
+    bar.position.set(anchor.x + layout.x, anchor.y + layout.y);
+    bar.scale.set(layout.scale);
+  }
+
+  private fontOpts(prefix: string, spacing: number, extra: Partial<Parameters<HudFont['set']>[1]> = {}): Parameters<HudFont['set']>[1] {
+    return { skin: this.skin, prefix, spacing, ...extra };
+  }
+
+  /** `HUDComboCounter`: número fijo + «pop-out» ampliado que se desvanece en 0,3 s; el texto fijo se actualiza al terminar el pop. */
+  private drawCombo(t: number, comboFallback: number, layout: DroidHudLayout): void {
+    const skin = this.skin;
+    const prefix = skin?.config.comboPrefix ?? 'score';
+    const spacing = -(skin?.config.comboOverlap ?? 0);
+    const times = this.stats?.comboChangeTimes ?? null;
+    let shown = comboFallback;
+    let pop = -1; // ms desde el último cambio (si < 300)
+    let popValue = comboFallback;
+    if (this.stats && times) {
+      const snaps = this.stats;
+      let lo = 0, hi = times.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (times[mid]! <= t) lo = mid + 1; else hi = mid; }
+      const comboAt = (time: number): number => statsAt(snaps, time).combo;
+      if (lo === 0) { shown = 0; popValue = 0; }
+      else {
+        const ck = times[lo - 1]!;
+        popValue = comboAt(ck);
+        const age = t - ck;
+        if (age >= 300) shown = popValue;
+        else { shown = lo >= 2 ? comboAt(times[lo - 2]!) : 0; pop = age; }
+      }
+    }
+    const ok = this.comboFont.set(`${shown}x`, this.fontOpts(prefix, spacing));
+    const popOk = pop >= 0 && this.comboPopFont.set(`${popValue}x`, this.fontOpts(prefix, spacing));
+    this.comboFont.container.visible = ok;
+    this.comboPopFont.container.visible = popOk;
+    this.comboText.visible = !ok;
+    if (!ok) {
+      this.comboText.text = `${shown}x`;
+      placeHudText(this.comboText, layout);
+      return;
+    }
+    const origin = anchorFractions(layout.origin);
+    const anchor = hudAnchorPoint(layout.anchor);
+    const w = Math.max(this.comboFont.width, popOk ? this.comboPopFont.width : 0);
+    const h = this.comboFont.height;
+    const place = (c: Container, scale: number): void => {
+      c.pivot.set(w * origin.x, h * origin.y);
+      c.position.set(anchor.x + layout.x, anchor.y + layout.y);
+      c.scale.set(layout.scale * scale);
+    };
+    // Número fijo: 1 → 1,1 (In, 50 ms) → 1 (Out, 50 ms) tras cada cambio.
+    let fixedScale = 1;
+    if (pop >= 0 && pop < 100) fixedScale = pop < 50 ? 1 + 0.1 * (pop / 50) ** 2 : 1.1 - 0.1 * (1 - (1 - (pop - 50) / 50) ** 2);
+    place(this.comboFont.container, fixedScale);
+    if (popOk) {
+      const f = Math.min(1, pop / 300);
+      place(this.comboPopFont.container, 1.56 + (1 - 1.56) * f);
+      this.comboPopFont.container.alpha = 0.6 * (1 - f);
+    }
+  }
+
+  /** `HUDAccuracyCounter`: «0.00%» con los glifos de la skin, rodando 1 s, celdas de dígitos de ancho fijo. */
+  private drawAccuracy(t: number, accFallback: number, layout: DroidHudLayout): void {
+    const skin = this.skin;
+    const prefix = skin?.config.scorePrefix ?? 'score';
+    const acc = this.accSeries ? this.accSeries.at(t) : accFallback;
+    const text = `${(Math.round(acc * 10000) / 100).toFixed(2)}%`;
+    const align = layout.anchor.endsWith('Left') ? 'left' : layout.anchor.endsWith('Right') ? 'right' : 'center';
+    const ok = this.accFont.set(text, this.fontOpts(prefix, -(skin?.config.scoreOverlap ?? 0), {
+      align, measureText: '100.00%', fixedWidths: digitCellWidths(skin, prefix, ['.', '%']),
+    }));
+    this.accFont.container.visible = ok;
+    this.accText.visible = !ok;
+    if (!ok) { this.accText.text = text; placeHudText(this.accText, layout); return; }
+    placeHudContainer(this.accFont.container, layout, this.accFont.width, this.accFont.height);
+  }
+
+  /**
+   * `HUDPPCounter`: `round(valor rodante)` + «dpp» (algoritmo droid). Como en el cliente (`updatePPValue` sale si el HUD de la
+   * skin no incluye `pp_counter`), solo se dibuja cuando la skin lo define; no hay posición por defecto.
+   */
+  private drawPp(t: number): void {
+    const skin = this.skin;
+    const layout = skin?.hudItem('pp_counter');
+    if (!layout || !this.ppSeries) { this.ppFont.container.visible = false; this.ppText.visible = false; return; }
+    const prefix = skin?.config.scorePrefix ?? 'score';
+    const text = `${Math.round(this.ppSeries.at(t))}dpp`;
+    const ok = this.ppFont.set(text, this.fontOpts(prefix, -(skin?.config.scoreOverlap ?? 0), {}));
+    this.ppFont.container.visible = ok;
+    this.ppText.visible = !ok;
+    if (!ok) { this.ppText.text = text; placeHudText(this.ppText, layout); return; }
+    placeHudContainer(this.ppFont.container, layout, this.ppFont.width, this.ppFont.height);
+  }
+
+  /** `HUDScoreCounter`: 8 dígitos con ceros a la izquierda, celdas fijas, valor rodante (1 s) de `totalScoreWithMultiplier`. */
+  private drawScore(t: number, scoreFallback: number): void {
+    const skin = this.skin;
+    const layout = skin?.hudItem('score_counter') ?? HUD_DEFAULTS.score_counter!;
+    const prefix = skin?.config.scorePrefix ?? 'score';
+    const value = Math.max(0, Math.trunc(this.scoreSeries ? this.scoreSeries.at(t) : scoreFallback));
+    const text = String(value).padStart(8, '0');
+    const ok = this.scoreFont.set(text, this.fontOpts(prefix, -(skin?.config.scoreOverlap ?? 0), {
+      fixedWidths: digitCellWidths(skin, prefix),
+    }));
+    this.scoreFont.container.visible = ok;
+    this.scoreText.visible = !ok;
+    if (!ok) { this.scoreText.text = text; placeHudText(this.scoreText, layout); return; }
+    placeHudContainer(this.scoreFont.container, layout, this.scoreFont.width, this.scoreFont.height);
+  }
+
+  private destroyView(view: View): void {
+    if (view instanceof SliderView) view.destroy();
+    else view.container.destroy({ children: true });
+  }
+
+  private clearViews(): void {
+    for (const v of this.views.values()) this.destroyView(v);
+    this.views.clear();
+  }
+
+  private spinnerCursorAngleAt(t: number): number | null {
+    const finger = this.fingers?.activeAt(t)[0];
+    if (finger) return Math.atan2(finger.y - 192, finger.x - 256);
+    const cursor = this.track?.cursorAt(t);
+    if (cursor?.down) return Math.atan2(cursor.y - 192, cursor.x - 256);
+    return null;
+  }
+
+  private createView(o: HitObject, index: number): View {
+    const map = this.map!;
+    const mapColor = rgb(map.comboColors[o.colorIndex % map.comboColors.length]!);
+    const skinColor = this.skin?.comboColor(o.colorIndex) ?? null;
+    const color = this.skin?.config.forceComboColors || !map.hasCustomComboColors ? (skinColor ?? mapColor) : mapColor;
+    if (o.kind === 'circle') return new CircleView(o, this.radius, color, this.preempt, this.fadeIn, this.approachScaleRatio, this.fx?.hidden ?? false, this.skin);
+    if (o.kind === 'slider') return new SliderView(
+      this.app, o, this.radius, color, this.preempt, this.fadeIn, this.approachScaleRatio, this.fx?.hidden ?? false, this.skin,
+      (t, x, y, followRadius) => {
+        const radiusSq = followRadius * followRadius;
+        if (this.fingers) {
+          return this.fingers.activeAt(t).some((finger) => {
+            const dx = finger.x - x;
+            const dy = finger.y - y;
+            return dx * dx + dy * dy <= radiusSq;
+          });
+        }
+        const cursor = this.track?.cursorAt(t);
+        if (!cursor?.down) return false;
+        const dx = cursor.x - x;
+        const dy = cursor.y - y;
+        return dx * dx + dy * dy <= radiusSq;
+      },
+      // GameScene: borde del .osu; un sliderBorderColor de skin.json lo sustituye; si no hay ninguno, blanco.
+      sliderBorderColorFor(this.skin?.config ?? null, map.sliderBorderColor),
+    );
+    const judgment = this.judgments?.find((event) => event.index === index && event.affectsAccuracy);
+    return new SpinnerView(o, this.preempt, this.skin, (t) => this.spinnerCursorAngleAt(t), !!judgment && judgment.grade !== 'miss');
+  }
+
+  /** Dibuja el estado del juego en el tiempo t (ms de beatmap). */
+  render(t: number): void {
+    const map = this.map;
+    if (!map) return;
+    const objs = map.hitObjects;
+    for (let i = 0; i < objs.length; i++) {
+      const o = objs[i]!;
+      const visible = t >= o.time - this.preempt && t <= o.endTime + OBJECT_LINGER_MS;
+      const existing = this.views.get(i);
+      if (visible && !existing) {
+        const v = this.createView(o, i);
+        v.container.zIndex = objs.length - i;
+        this.objects.addChild(v.container);
+        this.views.set(i, v);
+        v.update(t);
+      } else if (visible && existing) {
+        existing.update(t);
+      } else if (!visible && existing) {
+        this.destroyView(existing);
+        this.views.delete(i);
+      }
+    }
+    this.drawCursor(t);
+    this.drawHud(t);
+    this.drawFlashlight(t);
+  }
+
+  private drawFlashlight(t: number): void {
+    const g = this.dark;
+    g.clear();
+    if (!this.fx?.flashlight) return;
+    const pts: { x: number; y: number }[] = this.fingers ? this.fingers.activeAt(t) : [];
+    if (pts.length === 0 && this.track) pts.push(this.track.cursorAt(t)); // sin dedo: la luz queda en la última posición
+    g.rect(0, 0, VIEW_W, VIEW_H).fill({ color: 0x000000, alpha: 1 });
+    const r = flashlightRadius(this.judgments ? stateAt(this.judgments, t).combo : 0) * FIELD_SCALE;
+    for (const p of pts) g.circle(this.field.x + p.x * FIELD_SCALE, this.field.y + p.y * FIELD_SCALE, r).cut();
+  }
+
+  private ensureSkinCursors(count: number): boolean {
+    const texture = this.skin?.texture('cursor');
+    if (!texture) return false;
+    const middleTexture = this.skin?.texture('cursormiddle');
+    while (this.skinCursorSprites.length < count) {
+      const sprite = new Sprite(texture);
+      sprite.anchor.set(this.skin?.config.cursorCentre === false ? 0 : 0.5);
+      // La textura conserva su tamaño original: no se fuerza un diámetro universal.
+      this.skinCursorLayer.addChild(sprite);
+      this.skinCursorSprites.push(sprite);
+      if (middleTexture) {
+        const middle = new Sprite(middleTexture);
+        middle.anchor.set(0.5);
+        // cursormiddle también conserva las dimensiones originales del skin.
+        this.skinCursorLayer.addChild(middle);
+        this.skinCursorMiddles.push(middle);
+      }
+    }
+    for (const sprite of this.skinCursorSprites) sprite.visible = false;
+    for (const sprite of this.skinCursorMiddles) sprite.visible = false;
+    return true;
+  }
+
+  private ensureSkinTrailSprites(count: number): boolean {
+    const texture = this.skin?.texture('cursortrail');
+    if (!texture) return false;
+    while (this.skinCursorTrailSprites.length < count) {
+      const sprite = new Sprite(texture);
+      sprite.anchor.set(0.5);
+      this.skinCursorTrailLayer.addChild(sprite);
+      this.skinCursorTrailSprites.push(sprite);
+    }
+    for (const sprite of this.skinCursorTrailSprites) sprite.visible = false;
+    return true;
+  }
+
+  /** osu!droid emits cursortrail particles for roughly 100 ms; it does not
+   * stretch the texture into a continuous ribbon. Each sprite is one fading
+   * particle sampled along the replay cursor path. */
+  private drawSkinTrail(t: number, cursorAt: (time: number) => { x: number; y: number }, rotation: number, offset = 0): void {
+    for (let i = 0; i < TRAIL_PARTICLES; i++) {
+      const age = (TRAIL_PARTICLES - 1 - i) * TRAIL_STEP_MS;
+      const point = cursorAt(t - age);
+      const newer = cursorAt(t - Math.max(0, age - TRAIL_STEP_MS));
+      const distance = Math.hypot(newer.x - point.x, newer.y - point.y);
+      const sprite = this.skinCursorTrailSprites[offset + i];
+      if (!sprite || distance > TRAIL_MAX_SEGMENT_PX || (age > 0 && distance < 0.05)) continue;
+      const texture = this.skin?.texture('cursortrail');
+      if (!texture) continue;
+      sprite.texture = texture;
+      sprite.position.set(point.x, point.y);
+      sprite.rotation = this.skin?.config.cursorTrailRotate === false ? 0 : rotation;
+      sprite.scale.set(1);
+      sprite.alpha = clamp01(1 - age / TRAIL_LIFETIME_MS);
+      sprite.visible = true;
+    }
+  }
+
+  private cursorRotation(t: number): number {
+    // CursorSprite in osu!droid loops one full rotation every 14 seconds.
+    return this.skin?.config.cursorRotate === false ? 0 : (((t % 14000) + 14000) % 14000 / 14000) * Math.PI * 2;
+  }
+
+  private cursorScale(t: number, down: boolean, cursorAt: (time: number) => { down: boolean }): number {
+    if (this.skin?.config.cursorExpand === false) return 1;
+    if (down) return 1.25;
+    // Preserve the short release animation instead of snapping to base size.
+    for (let age = TRAIL_STEP_MS; age <= 250; age += TRAIL_STEP_MS) {
+      if (cursorAt(t - age).down) return 1 + 0.25 * clamp01(1 - age / 250);
+    }
+    return 1;
+  }
+
+  private drawFingers(t: number, fingers: FingerTrack): void {
+    const trailPerFinger = TRAIL_PARTICLES;
+    const skinTrail = this.ensureSkinTrailSprites(fingers.count * trailPerFinger);
+    const useSkinCursor = this.ensureSkinCursors(fingers.count);
+    for (let id = 0; id < fingers.count; id++) {
+      const now = fingers.fingerAt(id, t);
+      if (!now) continue;
+      const rotation = this.cursorRotation(t);
+      if (skinTrail) {
+        this.drawSkinTrail(t, (time) => fingers.fingerAt(id, time) ?? now, rotation, id * trailPerFinger);
+      } else if (!useSkinCursor) {
+        for (let i = 0; i < TRAIL_PARTICLES; i++) {
+          const age = (TRAIL_PARTICLES - 1 - i) * TRAIL_STEP_MS;
+          const point = fingers.fingerAt(id, t - age);
+          const newer = fingers.fingerAt(id, t - Math.max(0, age - TRAIL_STEP_MS));
+          if (!point || !newer) continue;
+          const distance = Math.hypot(newer.x - point.x, newer.y - point.y);
+          if (distance < 0.05 || distance > TRAIL_MAX_SEGMENT_PX) continue;
+          const alpha = clamp01(1 - age / TRAIL_LIFETIME_MS);
+          this.trail.circle(point.x, point.y, CURSOR_RADIUS * (0.45 + 0.55 * alpha)).fill({ color: 0x8fd0ff, alpha: 0.45 * alpha });
+        }
+      }
+      if (useSkinCursor) {
+        const sprite = this.skinCursorSprites[id]!;
+        sprite.texture = this.skin?.textureAt('cursor', t) ?? sprite.texture;
+        sprite.position.set(now.x, now.y);
+        sprite.rotation = rotation;
+        sprite.scale.set(this.skin?.config.cursorExpand ? 1.25 : 1);
+        sprite.visible = true;
+        const middle = this.skinCursorMiddles[id];
+        if (middle) { middle.position.set(now.x, now.y); middle.visible = true; }
+      } else {
+        const scale = 1.25;
+        this.cursor.circle(now.x, now.y, CURSOR_RADIUS * 2.2 * scale).fill({ color: 0x8fd0ff, alpha: 0.18 });
+        this.cursor.circle(now.x, now.y, CURSOR_RADIUS * scale).fill({ color: 0xffffff, alpha: 1 });
+        this.cursor.circle(now.x, now.y, CURSOR_RADIUS * scale).stroke({ width: 1.5, color: 0x8fd0ff, alpha: 1 });
+      }
+    }
+  }
+
+  private drawCursor(t: number): void {
+    const track = this.track;
+    this.trail.clear();
+    this.cursor.clear();
+    for (const sprite of this.skinCursorTrailSprites) sprite.visible = false;
+    if (this.fingers) {
+      this.drawFingers(t, this.fingers);
+      return;
+    }
+    const c = track?.cursorAt(t);
+    const useSkinCursor = this.ensureSkinCursors(c ? 1 : 0);
+    const skinTrail = !!c && this.ensureSkinTrailSprites(TRAIL_PARTICLES);
+    if (!c) return;
+    const rotation = this.cursorRotation(t);
+    if (skinTrail) this.drawSkinTrail(t, (time) => track!.cursorAt(time), rotation);
+    if (useSkinCursor) {
+      const sprite = this.skinCursorSprites[0]!;
+      sprite.texture = this.skin?.textureAt('cursor', t) ?? sprite.texture;
+      sprite.position.set(c.x, c.y);
+      sprite.rotation = rotation;
+      sprite.scale.set(this.cursorScale(t, c.down, (time) => track!.cursorAt(time)));
+      sprite.visible = true;
+      const middle = this.skinCursorMiddles[0];
+      if (middle) { middle.position.set(c.x, c.y); middle.visible = true; }
+    } else {
+      if (!skinTrail) {
+        for (let i = 0; i < TRAIL_PARTICLES; i++) {
+          const age = (TRAIL_PARTICLES - 1 - i) * TRAIL_STEP_MS;
+          const point = track!.cursorAt(t - age);
+          const newer = track!.cursorAt(t - Math.max(0, age - TRAIL_STEP_MS));
+          const distance = Math.hypot(newer.x - point.x, newer.y - point.y);
+          if (distance < 0.05 || distance > TRAIL_MAX_SEGMENT_PX) continue;
+          const alpha = clamp01(1 - age / TRAIL_LIFETIME_MS);
+          this.trail.circle(point.x, point.y, CURSOR_RADIUS * (0.45 + 0.55 * alpha)).fill({ color: 0x8fd0ff, alpha: 0.45 * alpha });
+        }
+      }
+      const scale = this.cursorScale(t, c.down, (time) => track!.cursorAt(time));
+      this.cursor.circle(c.x, c.y, CURSOR_RADIUS * 2.2 * scale).fill({ color: 0x8fd0ff, alpha: 0.18 });
+      this.cursor.circle(c.x, c.y, CURSOR_RADIUS * scale).fill({ color: 0xffffff, alpha: 1 });
+      this.cursor.circle(c.x, c.y, CURSOR_RADIUS * scale).stroke({ width: 1.5, color: 0x8fd0ff, alpha: 1 });
+    }
+  }
+}
