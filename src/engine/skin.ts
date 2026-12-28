@@ -1,5 +1,6 @@
 import { unzipSync } from 'fflate';
 import { Texture } from 'pixi.js';
+import { parseLenientJson } from '../util/lenientJson';
 import { sampleFileCandidates } from '../audioPlan';
 
 export type SkinSound = 'normal' | 'whistle' | 'finish' | 'clap';
@@ -313,7 +314,7 @@ export function parseSkinConfiguration(iniText: string | null, jsonText: string 
 
   let j: Json = {};
   if (jsonText) {
-    try { j = JSON.parse(jsonText.replace(/^\uFEFF/, '')); }
+    try { j = parseLenientJson(jsonText) as Json; }
     catch { throw new Error('skin.json no contiene JSON válido.'); }
   }
   if (iniText) j = mergeMissing(j, iniToJson(ini));
