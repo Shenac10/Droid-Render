@@ -44,6 +44,8 @@ export interface GameplayConfig {
   sliderStyle: 'danser' | 'skin' | 'video';
   colorStyle: 'rainbow' | 'skin';
   danserCursorSize: number;
+  /** Escala visual de los círculos y sliders del campo. */
+  hitCircleScale: number;
   cursorTrailLength: number;
   cursorGlow: boolean;
   cursorRainbow: boolean;
@@ -154,6 +156,7 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   sliderStyle: 'skin',
   colorStyle: 'skin',
   danserCursorSize: 12,
+  hitCircleScale: 0.9,
   cursorTrailLength: 1,
   cursorGlow: true,
   cursorRainbow: false,
