@@ -38,11 +38,15 @@ export function strainCurve(objects: readonly { time: number; pos: { x: number; 
 export class Extras {
   readonly view = new Container();
   private readonly g = new Graphics();
+  readonly aimView = new Graphics();
+  readonly strainView = new Graphics();
   private curve: { map: Beatmap; values: number[] } | null = null;
   constructor() { this.view.addChild(this.g); }
 
   render(t: number, cfg: GameplayConfig, s: ExtrasState | null): void {
     const g = this.g.clear();
+    this.aimView.clear();
+    this.strainView.clear();
     if (s && s.map.hitObjects.length) this.draw(t, cfg, s, g);
   }
 
@@ -60,21 +64,21 @@ export class Extras {
     }
     if (cfg.aimError) {
       // Posición del dedo respecto al centro del objeto, en radios.
-      g.circle(1180, 560, 60).fill({ color: 0x000000, alpha: 0.5 }).stroke({ width: 2, color: 0xffffff, alpha: 0.6 });
+      this.aimView.circle(1180, 560, 60).fill({ color: 0x000000, alpha: 0.5 }).stroke({ width: 2, color: 0xffffff, alpha: 0.6 });
       for (const e of hits.slice(-30)) {
         const c = s.cursorAt(e.time, e.x, e.y);
         if (!c) continue;
         const dx = (c.x - e.x) / s.radius;
         const dy = (c.y - e.y) / s.radius;
         const k = Math.min(1.2, Math.hypot(dx, dy)) / (Math.hypot(dx, dy) || 1);
-        g.circle(1180 + dx * k * 60, 560 + dy * k * 60, 3).fill({ color: 0x66ccff, alpha: 0.8 });
+        this.aimView.circle(1180 + dx * k * 60, 560 + dy * k * 60, 3).fill({ color: 0x66ccff, alpha: 0.8 });
       }
     }
     if (cfg.strainGraph) {
       if (this.curve?.map !== s.map) this.curve = { map: s.map, values: strainCurve(objects) };
       const progress = (t - first) / Math.max(1, objects[objects.length - 1]!.time - first);
       this.curve.values.forEach((v, i) => {
-        g.rect(340 + i * 6, 680 - v * 50, 5, v * 50 + 1).fill({ color: i / 100 <= progress ? 0x66ccff : 0xffffff, alpha: 0.45 });
+        this.strainView.rect(340 + i * 6, 680 - v * 50, 5, v * 50 + 1).fill({ color: i / 100 <= progress ? 0x66ccff : 0xffffff, alpha: 0.45 });
       });
     }
     if (cfg.beatPulse) {

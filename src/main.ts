@@ -19,6 +19,7 @@ import { CursorTrack, FingerTrack, type ReplayFrame } from './replay/types';
 import { md5 } from './util/md5';
 import { setupOptionsPanel } from './settings';
 import { storyboardSetup } from './engine/storyboard';
+import { setupHudEditor } from './hudEditor';
 import { setupExportUi } from './export/ui';
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -227,6 +228,8 @@ async function main(): Promise<void> {
     applyBounds();
     if (atStart) clock.seek(startMs);
   });
+
+  setupHudEditor(renderer, { toggle: $('hudEdit'), tools: $('hudTools'), store: $<HTMLTextAreaElement>('hudPositions') });
 
   setupExportUi({
     status,

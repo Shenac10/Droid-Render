@@ -132,6 +132,8 @@ export interface GameplayConfig {
   hideInGameUI: boolean;
   /** `removeSliderLock` (false). */
   removeSliderLock: boolean;
+  /** Elementos del HUD movidos, en JSON (ver `hudPositions.ts`); '' = donde los pone la skin. */
+  hudPositions: string;
   /** `spinnerstyle` de osu!droid: 1 moderno, 0 clásico. -1 = automático según la skin. */
   spinnerStyle: number;
 }
@@ -220,6 +222,7 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   hideInGameUI: false,
   removeSliderLock: false,
   spinnerStyle: -1,
+  hudPositions: '',
 });
 
 /** Devuelve los ajustes por defecto del cliente con las sobrescrituras indicadas (para pruebas o ajustes futuros). */

@@ -118,7 +118,8 @@ class RowView extends Container {
 }
 
 export class VideoHud {
-  readonly view = new Container();
+  readonly boardView = new Container();
+  readonly dppView = new Container();
   private readonly list = new Container();
   private readonly rows: RowView[] = [];
   private readonly box = new Graphics();
@@ -128,7 +129,8 @@ export class VideoHud {
   private readonly avatars = new Map<string, Texture>();
 
   constructor() {
-    this.view.addChild(this.list, this.box, this.dpp, this.slash, this.maxDpp);
+    this.boardView.addChild(this.list);
+    this.dppView.addChild(this.box, this.dpp, this.slash, this.maxDpp);
   }
 
   /** Descarga los avatares; los que fallen se quedan como un cuadro gris. */

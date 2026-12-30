@@ -382,6 +382,18 @@ export function parseSkinConfiguration(iniText: string | null, jsonText: string 
   return cfg;
 }
 
+/**
+ * Fotograma de una animación de skin. Con `AnimationFramerate` -1 se ven todos en 1 s (wiki de skin.ini);
+ * overlays, bola y golpes van a 60 fps. Los golpes y follow points se reproducen una vez; el resto en bucle.
+ */
+export function animationFrame(name: string, timeMs: number, count: number, framerate: number): number {
+  const burst = /^hit\d/.test(name);
+  const fps = burst || name === 'hitcircleoverlay' || name === 'sliderb' ? 60 : framerate > 0 ? framerate : count;
+  const frame = Math.floor((timeMs * fps) / 1000);
+  if (burst || name === 'followpoint') return Math.max(0, Math.min(count - 1, frame));
+  return ((frame % count) + count) % count;
+}
+
 export class DroidSkin {
   readonly textures = new Map<string, Texture>();
   private readonly animations = new Map<string, Texture[]>();
@@ -465,6 +477,10 @@ export class DroidSkin {
       { key: 'hitcircleoverlay', pattern: /^hitcircleoverlay-(\d+)(?:@2x)?\.png$/i, index: (n) => Number(/^hitcircleoverlay-(\d+)/i.exec(n)?.[1]) },
       { key: 'sliderfollowcircle', pattern: /^sliderfollowcircle-(\d+)(?:@2x)?\.png$/i, index: (n) => Number(/^sliderfollowcircle-(\d+)/i.exec(n)?.[1]) },
       { key: 'sliderb', pattern: /^sliderb(\d+)(?:@2x)?\.png$/i, index: (n) => Number(/^sliderb(\d+)/i.exec(n)?.[1]) },
+      { key: 'followpoint', pattern: /^followpoint-(\d+)(?:@2x)?\.png$/i, index: (n) => Number(/^followpoint-(\d+)/i.exec(n)?.[1]) },
+      ...['sliderstartcircle', 'sliderstartcircleoverlay', 'sliderendcircle', 'sliderendcircleoverlay'].map((key) => ({
+        key, pattern: new RegExp(`^${key}-(\\d+)(?:@2x)?\\.png$`, 'i'), index: (n: string) => Number(/-(\d+)/.exec(n)?.[1]),
+      })),
       { key: 'hitcircle', pattern: /^hitcircle-(\d+)(?:@2x)?\.png$/i, index: (n) => Number(/^hitcircle-(\d+)/i.exec(n)?.[1]) },
       { key: 'approachcircle', pattern: /^approachcircle-(\d+)(?:@2x)?\.png$/i, index: (n) => Number(/^approachcircle-(\d+)/i.exec(n)?.[1]) },
       { key: 'hit300', pattern: /^hit300-(\d+)(?:@2x)?\.png$/i, index: (n) => Number(/^hit300-(\d+)/i.exec(n)?.[1]) },
@@ -477,8 +493,11 @@ export class DroidSkin {
     ];
     for (const spec of animatedPatterns) {
       const byIndex = new Map<number, ArchiveEntry>();
-      for (const entry of entries) {
-        if (!spec.pattern.test(entry.name)) continue;
+      // Las carpetas extra de una skin no deben pisar las de la raíz.
+      const depth = (e: ArchiveEntry): number => e.path.split('/').length;
+      const matching = entries.filter((e) => spec.pattern.test(e.name));
+      const shallowest = Math.min(...matching.map(depth));
+      for (const entry of matching.filter((e) => depth(e) === shallowest)) {
         const index = spec.index(entry.name);
         const current = byIndex.get(index);
         if (!current) byIndex.set(index, entry);
@@ -498,9 +517,7 @@ export class DroidSkin {
       if (!byIndex.has(0)) continue; // animated skin names must start at frame zero
       const frames: ArchiveEntry[] = [];
       for (let index = 0; byIndex.has(index); index++) frames.push(byIndex.get(index)!);
-      // A gap is a broken sequence. Keep the static asset instead of silently
-      // compressing the frame indices and changing the animation timing.
-      if (frames.length !== byIndex.size) continue;
+      // Como osu!, la secuencia termina en el primer hueco.
       const textures: Texture[] = [];
       for (const entry of frames) {
         try {
@@ -517,12 +534,7 @@ export class DroidSkin {
   textureAt(name: string, timeMs: number): Texture | undefined {
     const frames = this.animations.get(name);
     if (!frames?.length) return this.texture(name);
-    // hitcircleoverlay and sliderball are client-timed animations and do not
-    // use AnimationFramerate from skin.ini (osu! skinning specification).
-    const fps = name === 'hitcircleoverlay' || name === 'sliderb' ? 60 : this.config.animationFramerate;
-    const frameRate = fps > 0 ? fps : 60;
-    const frame = Math.floor(timeMs / (1000 / frameRate));
-    return frames[((frame % frames.length) + frames.length) % frames.length];
+    return frames[animationFrame(name, timeMs, frames.length, this.config.animationFramerate)];
   }
   digitTexture(prefix: string, digit: string): Texture | undefined { return this.fontTextures.get(`${prefix}\0${digit}`); }
   hasDigitSet(prefix: string, value = '0123456789'): boolean { return [...value].every((digit) => this.digitTexture(prefix, digit) !== undefined); }

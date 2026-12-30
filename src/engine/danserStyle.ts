@@ -66,7 +66,7 @@ export function danserJudgement(age: number, miss: boolean, animated: boolean, s
   return { scale, alpha, y: lerp(-5, 40, age / 1100), rotation: age < 120 ? lerp(0, r, age / 120) : lerp(r, 2 * r, span(age, 120, 1100)) };
 }
 
-export interface FollowPoint { x: number; y: number; alpha: number; scale: number; rotation: number }
+export interface FollowPoint { x: number; y: number; alpha: number; scale: number; rotation: number; age: number }
 
 /** Puntos de seguimiento entre `from` (fin del objeto anterior) y `to` (inicio del siguiente). */
 export function danserFollowPoints(
@@ -85,7 +85,7 @@ export function danserFollowPoints(
     out.push({
       x: from.x + dx * lerp(f - 0.1, f, move), y: from.y + dy * lerp(f - 0.1, f, move),
       alpha: t < end ? span(t, start, start + fadeIn) : 1 - span(t, end, end + fadeIn),
-      scale: lerp(1.5, 1, move), rotation: Math.atan2(dy, dx),
+      scale: lerp(1.5, 1, move), rotation: Math.atan2(dy, dx), age: t - start,
     });
   }
   return out;

@@ -1,3 +1,5 @@
+import { applyMove, parseMoves, type HudElement, type HudMoves } from './hudPositions';
+import { HitErrorMeter, METER_HEIGHT, METER_SCALE, meterWidth } from './hitErrorMeter';
 import { bpmAt, COLOR_METER_WIDTH, drawColorMeter, drawPie, notesPerSecond, StatCounter, tapsPerSecond } from './droidHud';
 import { AlphaFilter } from 'pixi.js';
 import { Extras } from './extras';
@@ -107,9 +109,8 @@ const HUD_DEFAULTS: Record<string, DroidHudLayout> = {
   combo_counter: { type: 'combo_counter', x: 10, y: -10, anchor: 'BottomLeft', origin: 'BottomLeft', scale: 1.28 },
   accuracy_counter: { type: 'accuracy_counter', x: -17, y: 9, anchor: 'TopRight', origin: 'TopRight', scale: 0.6 * 0.96 },
   score_counter: { type: 'score_counter', x: -10, y: 0, anchor: 'TopRight', origin: 'TopRight', scale: 0.96 },
-  hit_error_meter: { type: 'hit_error_meter', x: 0, y: -8, anchor: 'BottomCenter', origin: 'BottomCenter', scale: 1 },
-  avg_offset_counter: { type: 'avg_offset_counter', x: -10, y: -59, anchor: 'BottomRight', origin: 'BottomRight', scale: 1 },
-  ur_counter: { type: 'ur_counter', x: -10, y: -32, anchor: 'BottomRight', origin: 'BottomRight', scale: 1 },
+  hit_error_meter: { type: 'hit_error_meter', x: 0, y: 0, anchor: 'BottomCenter', origin: 'BottomCenter', scale: 1 },
+  avg_offset_counter: { type: 'avg_offset_counter', x: -10, y: -32, anchor: 'BottomRight', origin: 'BottomRight', scale: 1 },
   linear_song_progress: { type: 'linear_song_progress', x: -14, y: 86, anchor: 'TopRight', origin: 'TopRight', scale: 1 },
 };
 function fitSprite(sprite: Sprite, texture: Texture, diameter: number): void {
@@ -585,8 +586,8 @@ class SliderView implements View {
     this.arrowEnd?.position.set(tip.x, tip.y);
     if (this.headSprite) this.headSprite.texture = this.skin?.textureAt('sliderstartcircle', t - (o.time - this.preempt)) ?? this.skin?.textureAt('hitcircle', t - (o.time - this.preempt)) ?? this.headSprite.texture;
     if (this.headOverlaySprite) this.headOverlaySprite.texture = this.skin?.textureAt('sliderstartcircleoverlay', t - o.time) ?? this.skin?.textureAt('hitcircleoverlay', t - o.time) ?? this.headOverlaySprite.texture;
-    if (this.endCapSprite) this.endCapSprite.texture = this.skin?.texture('sliderendcircle') ?? this.endCapSprite.texture;
-    if (this.endCapOverlay) this.endCapOverlay.texture = this.skin?.texture('sliderendcircleoverlay') ?? this.endCapOverlay.texture;
+    if (this.endCapSprite) this.endCapSprite.texture = this.skin?.textureAt('sliderendcircle', t - (o.time - this.preempt)) ?? this.endCapSprite.texture;
+    if (this.endCapOverlay) this.endCapOverlay.texture = this.skin?.textureAt('sliderendcircleoverlay', t - (o.time - this.preempt)) ?? this.endCapOverlay.texture;
     if (this.ballSprite) this.ballSprite.texture = this.skin?.textureAt('sliderb', t) ?? this.ballSprite.texture;
     if (this.followSprite) this.followSprite.texture = this.skin?.textureAt('sliderfollowcircle', t) ?? this.followSprite.texture;
     if (this.approach instanceof Sprite) this.approach.texture = this.skin?.textureAt('approachcircle', t - (o.time - this.preempt)) ?? this.approach.texture;
@@ -974,7 +975,13 @@ export class PlayfieldRenderer {
   private readonly popupViews = new Map<number, Text>();
   private readonly popupSpriteViews = new Map<number, Sprite>();
   private readonly comboDigits = new Container();
-  private readonly hitErrorMeter = new Graphics();
+  private readonly hitErrorMeter = new HitErrorMeter();
+  /** Un contenedor por elemento del HUD, para moverlo sin tocar cómo se coloca. */
+  private readonly hudGroups = new Map<HudElement, Container>();
+  private hudMoves: HudMoves = {};
+  private hudEditing = false;
+  private hudSelected: HudElement | null = null;
+  private readonly hudOutline = new Graphics();
   private readonly progressMeter = new Graphics();
   private readonly pie = new Graphics();
   private readonly npsCounter = new StatCounter('Notes/sec');
@@ -1022,8 +1029,28 @@ export class PlayfieldRenderer {
     this.hbFillFallback.mask = this.hbMask;
     this.healthBar.addChild(this.hbBg, this.hbBgFallback, this.hbFill, this.hbFillFallback, this.hbMask, this.hbMarkerFallback, this.hbMarker, this.hbExplode);
     this.healthBar.visible = false;
-    this.hud.addChild(this.healthBar, this.comboFont.container, this.comboPopFont.container, this.scoreFont.container, this.accFont.container, this.ppFont.container, this.comboDigits, this.comboText, this.scoreDigits, this.scoreText, this.accText, this.ppText, this.hitErrorMeter, this.progressMeter, this.pie, this.npsCounter.view, this.bpmCounter.view, this.tpsCounter.view, this.colorMeter, this.urText, this.avgOffsetText, this.extraHud.view, this.sectionSprite, this.sectionMark);
-    this.hud.addChild(this.extras.view, this.videoHud.view);
+    const groups: Record<HudElement, Container[]> = {
+      health: [this.healthBar],
+      combo: [this.comboFont.container, this.comboPopFont.container, this.comboDigits, this.comboText],
+      score: [this.scoreFont.container, this.scoreDigits, this.scoreText],
+      accuracy: [this.accFont.container, this.accText],
+      pp: [this.ppFont.container, this.ppText],
+      errorMeter: [this.hitErrorMeter.view],
+      progress: [this.progressMeter, this.pie],
+      nps: [this.npsCounter.view], bpm: [this.bpmCounter.view], tps: [this.tpsCounter.view],
+      colorMeter: [this.colorMeter], ur: [this.urText], offset: [this.avgOffsetText],
+      hitCounter: [this.extraHud.counterView], keys: [this.extraHud.keysView], mods: [this.extraHud.modsView],
+      aim: [this.extras.aimView], strain: [this.extras.strainView],
+      board: [this.videoHud.boardView], dpp: [this.videoHud.dppView],
+    };
+    this.hud.addChild(this.extras.view);
+    for (const [id, children] of Object.entries(groups) as [HudElement, Container[]][]) {
+      const group = new Container();
+      group.addChild(...children);
+      this.hudGroups.set(id, group);
+      this.hud.addChild(group);
+    }
+    this.hud.addChild(this.sectionSprite, this.sectionMark, this.hudOutline);
     this.sectionSprite.anchor.set(0.5);
     this.sectionSprite.position.set(VIEW_W / 2, VIEW_H / 2);
     this.sectionMark.position.set(VIEW_W / 2, VIEW_H / 2);
@@ -1031,7 +1058,7 @@ export class PlayfieldRenderer {
     this.scoreDigits.visible = false;
     this.comboText.visible = false;
     this.accText.visible = false;
-    this.hitErrorMeter.visible = false;
+    this.hitErrorMeter.view.visible = false;
     this.progressMeter.visible = false;
     this.urText.visible = false;
     this.avgOffsetText.visible = false;
@@ -1121,6 +1148,7 @@ export class PlayfieldRenderer {
 
   setOptions(options: Partial<GameplayConfig>): void {
     this.gameplay = gameplayConfig(options);
+    this.hudMoves = parseMoves(this.gameplay.hudPositions);
     this.applyFieldZoom();
     this.clearViews();
   }
@@ -1290,6 +1318,35 @@ export class PlayfieldRenderer {
     this.drawHudElements(t);
     this.applyHudOptions(t);
     this.drawSection(t);
+    this.arrangeHud();
+  }
+
+  private arrangeHud(): void {
+    for (const [id, group] of this.hudGroups) applyMove(group, this.hudMoves[id]);
+    this.hudOutline.clear();
+    if (!this.hudEditing) return;
+    this.hud.alpha = 1;
+    for (const [id, group] of this.hudGroups) {
+      const b = group.getBounds();
+      if (b.width <= 0 || b.height <= 0) continue;
+      const on = id === this.hudSelected;
+      this.hudOutline.rect(b.x, b.y, b.width, b.height).stroke({ width: on ? 3 : 1.5, color: on ? 0x38a9ff : 0xffffff, alpha: on ? 1 : 0.6 });
+    }
+  }
+
+  setHudMoves(moves: HudMoves): void { this.hudMoves = moves; }
+  setHudEditing(on: boolean): void { this.hudEditing = on; }
+  selectHud(id: HudElement | null): void { this.hudSelected = id; }
+
+  /** Elemento visible bajo un punto de la pantalla (1280×720); si hay varios, el más pequeño. */
+  hudAt(x: number, y: number): HudElement | null {
+    let best: HudElement | null = null, area = Infinity;
+    for (const [id, group] of this.hudGroups) {
+      const b = group.getBounds();
+      if (b.width <= 0 || b.height <= 0 || x < b.x - 10 || x > b.x + b.width + 10 || y < b.y - 10 || y > b.y + b.height + 10) continue;
+      if (b.width * b.height < area) { best = id; area = b.width * b.height; }
+    }
+    return best;
   }
 
   setSections(sections: SectionResult[]): void {
@@ -1323,7 +1380,7 @@ export class PlayfieldRenderer {
     hide(g.showComboCounter, this.comboFont.container, this.comboPopFont.container, this.comboText, this.comboDigits);
     hide(g.showHPBar, this.healthBar);
     hide(g.showPPCounter || g.showDpp, this.ppFont.container, this.ppText);
-    hide(g.showHitErrorMeter, this.hitErrorMeter, this.avgOffsetText);
+    hide(g.showHitErrorMeter, this.hitErrorMeter.view, this.avgOffsetText);
     hide(g.showUnstableRate, this.urText);
     hide(g.showProgressBar, this.progressMeter, this.pie);
     this.drawCounters(t);
@@ -1341,7 +1398,7 @@ export class PlayfieldRenderer {
     this.drawHealthBar(t);
     const ev = this.judgments;
     if (!ev) {
-      this.hitErrorMeter.visible = false;
+      this.hitErrorMeter.view.visible = false;
       this.progressMeter.visible = false;
       this.pie.visible = false;
       this.colorMeter.visible = false;
@@ -1424,26 +1481,16 @@ export class PlayfieldRenderer {
     // is not established by the current replay parser.
     const errors = ev.slice(0, st.count).filter((event) => event.errorMs !== null && event.errorMs !== undefined).map((event) => event.errorMs!);
     const meterLayout = activeSkin?.hudItem('hit_error_meter') ?? HUD_DEFAULTS.hit_error_meter!;
-    this.hitErrorMeter.clear();
-    const meterWidth = 300;
-    const meterHeight = 18;
-    // Escala del medidor = ventana del 50 del replay (OD y mods), con bandas 300/100/50 como en los clientes de osu!.
+    // Ventanas del replay (OD y mods); UR en tiempo real, como danser.
     const w = this.fx?.windows ?? { h300: 50, h100: 100, h50: 150 };
-    const half = meterWidth / 2;
-    const band = (ms: number, color: number, alpha: number, height: number): void => {
-      const bw = (Math.min(ms, w.h50) / w.h50) * half;
-      this.hitErrorMeter.rect(half - bw, (meterHeight - height) / 2, bw * 2, height).fill({ color, alpha });
-    };
-    band(w.h50, 0xf0c040, 0.55, 5);
-    band(w.h100, 0x88e070, 0.6, 5);
-    band(w.h300, 0x66ccff, 0.7, 5);
-    this.hitErrorMeter.rect(half - 1, 1, 2, meterHeight - 2).fill({ color: 0xffffff, alpha: 0.9 });
-    for (const error of errors.slice(-40)) {
-      const x = half + Math.max(-1, Math.min(1, error / w.h50)) * half;
-      this.hitErrorMeter.rect(x - 1, 1, 2, meterHeight - 2).fill({ color: 0xffffff, alpha: 0.6 });
-    }
-    placeHudContainer(this.hitErrorMeter as unknown as Container, meterLayout, meterWidth, meterHeight);
-    this.hitErrorMeter.visible = this.gameplay.showHitErrorMeter;
+    const timing = ev.slice(0, st.count).flatMap((e) => (e.errorMs === null || e.errorMs === undefined ? [] : [{ time: e.time, error: e.errorMs }]));
+    this.hitErrorMeter.update(timing, t, w, this.fx?.rate ?? 1, this.gameplay.showUnstableRate, this.hudEditing);
+    const origin = anchorFractions(meterLayout.origin);
+    const at = hudAnchorPoint(meterLayout.anchor);
+    this.hitErrorMeter.view.pivot.set(meterWidth(w) * origin.x, METER_HEIGHT * origin.y);
+    this.hitErrorMeter.view.position.set(at.x + meterLayout.x, at.y + meterLayout.y);
+    this.hitErrorMeter.view.scale.set(METER_SCALE * meterLayout.scale);
+    this.hitErrorMeter.view.visible = this.gameplay.showHitErrorMeter;
 
     const colorLayout = activeSkin?.hudItem('color_hit_error_meter')
       ?? (this.gameplay.showColorMeter ? { type: 'color_hit_error_meter', x: 0, y: -40, anchor: 'BottomCenter', origin: 'BottomCenter', scale: 0.5 } as const : undefined);
@@ -1457,7 +1504,7 @@ export class PlayfieldRenderer {
     // (`addHitOffset`), visibles desde el inicio. Como en el cliente, solo existen si el HUD de la skin los lista
     // (o si la skin no define `HUD` y rige `HUDSkinData.Default`, que los incluye).
     const defaultHud = !activeSkin || activeSkin.config.hudLayout.length === 0;
-    const urLayout = activeSkin?.hudItem('ur_counter') ?? (defaultHud ? HUD_DEFAULTS.ur_counter : undefined);
+    const urLayout = activeSkin?.hudItem('ur_counter');
     this.urText.visible = !!urLayout;
     if (urLayout) {
       this.urText.text = `UR: ${(this.stats ? statsAt(this.stats, t).unstableRate : 0).toFixed(2)}`;
@@ -1781,7 +1828,7 @@ export class PlayfieldRenderer {
   private drawFollowPoints(t: number): void {
     for (const child of this.followPoints.removeChildren()) child.destroy();
     const map = this.map;
-    const texture = this.skin?.textureAt('followpoint', t) ?? this.skin?.texture('followpoint');
+    const texture = this.skin?.texture('followpoint');
     if (!map || !texture || !this.gameplay.followPoints) return;
     const objects = map.hitObjects;
     for (let i = 1; i < objects.length; i++) {
@@ -1792,7 +1839,7 @@ export class PlayfieldRenderer {
       if (t < end - 800 || t > b.time + this.fadeIn) continue;
       const from = a.kind === 'slider' ? a.path.positionAt(a.slides % 2) : a.pos;
       for (const p of danserFollowPoints(t, { x: from.x, y: from.y, time: end }, { x: b.pos.x, y: b.pos.y, time: b.time }, this.fadeIn)) {
-        const sprite = new Sprite(texture);
+        const sprite = new Sprite(this.skin?.textureAt('followpoint', p.age) ?? texture);
         sprite.anchor.set(0.5);
         sprite.position.set(p.x, p.y);
         sprite.rotation = p.rotation;

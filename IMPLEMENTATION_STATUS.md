@@ -639,3 +639,19 @@ Triggers HitSound*/Passing/Failing (simplificados: sin grupos; el set de sonido 
 - Dígitos rodantes (~150 ms) en la fila propia y en el dpp.
 - No probado contra las API reales: los campos se tomaron de sengo_bot.
 - Basado en tosu (LGPL-3.0): regla de grados y dpp alcanzable. Rodado de dígitos con la duración y curva de Odometer (overlays de tosuapp/counters). La disposición del marcador sale del video; tosu no dibuja uno.
+
+## Paso 52 — Animaciones de skin, barra de error y posiciones libres — v0.47.0
+
+Hecho:
+- Animaciones: con `AnimationFramerate` -1 se ven todos los fotogramas en 1 s (antes 60 fps). Los golpes se reproducen una vez. Nuevas: `followpoint-N`, `sliderstartcircle(overlay)-N`, `sliderendcircle(overlay)-N`. Un hueco corta la secuencia (antes la descartaba); las carpetas extra no pisan la raíz.
+- Barra de error como la de danser-go (`app/states/components/overlays/play/hiterror.go`), con su UR. El `ur_counter` aparte solo sale si la skin lo define.
+- Botón «Mover elementos»: arrastrar, agrandar y restablecer. Se guarda en la opción `hudPositions`, que usan la vista previa y la exportación.
+
+Pruebas: typecheck, 249 pruebas, build y revisión visual en Chrome headless (barra y arrastre, mapa demo).
+
+Pendiente / límites:
+- No probado con una skin animada real ni en pantalla táctil.
+- En Colab, lo movido en la vista previa hay que copiarlo a «Posiciones de elementos» del paso 5.
+- La pantalla de resultados y el section pass/fail no se mueven.
+
+Siguiente: probar con la skin del usuario. Retomar: `npm ci && npm test && npm run build`.
