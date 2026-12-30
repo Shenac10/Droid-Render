@@ -4,6 +4,7 @@
  * contenedor propio para poder moverla por separado. Todo sale del tiempo de beatmap.
  */
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
+import type { StrainGraph } from '../replay/strain';
 import type { FingerTrack } from '../replay/types';
 import { transition } from './rollingDigits';
 import { fitText, Placeholder, RollingText } from './videoHud';
@@ -25,6 +26,8 @@ export interface OverlayState {
   map: MapStats;
   /** Densidad de movimiento por tramo, 0–1. */
   curve: readonly number[];
+  strain: StrainGraph | null;
+  marks: readonly { time: number; grade: string }[];
   avatar: Texture | null; flag: Texture | null; player: string;
   countryRank: number | null; globalRank: number | null;
   score: (t: number) => number; accuracy: (t: number) => number; combo: (t: number) => number;
@@ -32,7 +35,7 @@ export interface OverlayState {
   pp: ((t: number) => number) | null; maxPp: ((t: number) => number) | null;
   maxCombo: number; hp: number; counts: (t: number) => Counts;
   fingers: FingerTrack | null;
-  show: { score: boolean; hp: boolean; combo: boolean; pp: boolean; ur: boolean; keys: boolean; graph: boolean };
+  show: { score: boolean; hp: boolean; combo: boolean; pp: boolean; ur: boolean; keys: boolean; graph: boolean; mapStats: boolean };
 }
 
 const spaced = (n: number): string => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ' ');
@@ -219,42 +222,83 @@ class ResultCounts extends Container {
 
 class Graph extends Container {
   private readonly g = new Graphics();
-  constructor() { super(); this.addChild(this.g); }
+  private readonly names = [label(12), label(12), label(12)];
+  constructor() {
+    super();
+    this.addChild(this.g, ...this.names);
+    ['aim', 'speed', 'reading'].forEach((name, i) => put(this.names[i]!, name, [32, 90, 158][i]!, 254));
+  }
   update(t: number, s: OverlayState): void {
     const g = this.g.clear();
+    for (const n of this.names) n.visible = s.show.graph;
     if (!s.show.graph) return;
+    const X = 10, W = 199, BASE = 242, H = 100;
     const progress = clamp01((t - s.first) / Math.max(1, s.last - s.first));
-    const n = s.curve.length;
-    s.curve.forEach((v, i) => {
-      g.rect(8 + i * (168 / n), 165 - v * 52, 168 / n, v * 52 + 1).fill({ color: i / n <= progress ? PINK : 0xffffff, alpha: i / n <= progress ? 0.85 : 0.3 });
-    });
+    // Sin strain (mapa no compatible) se muestra la densidad como velocidad.
+    const data = s.strain ?? { aim: [], speed: s.curve, reading: [] };
+    const area = (v: readonly number[], color: number, alpha: number, line = false): void => {
+      if (v.length < 2) return;
+      const pts = v.flatMap((y, i) => [X + (i / (v.length - 1)) * W, BASE - y * H]);
+      g.poly([X, BASE, ...pts, X + W, BASE]).fill({ color, alpha });
+      if (!line) return;
+      g.moveTo(pts[0]!, pts[1]!);
+      for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i]!, pts[i + 1]!);
+      g.stroke({ width: 1, color: 0xe03030, alpha: 0.9 });
+    };
+    area(data.speed, 0xffffff, 0.95);
+    area(data.aim, 0xa8e08a, 0.45);
+    area(data.reading, 0xe0645a, 0.5, true);
+    // Lo que falta por jugar queda oscurecido.
+    g.rect(X + W * progress, BASE - H - 2, W * (1 - progress), H + 2).fill({ color: 0x000000, alpha: 0.65 });
+    [0xa8e08a, 0xffffff, 0xff1010].forEach((color, i) => g.roundRect([12, 70, 138][i]!, 250, 15, 8, 3).fill(color));
+    g.rect(X, 266, W, 21).fill({ color: 0xffffff, alpha: 0.07 });
+    for (const m of s.marks) {
+      if (m.time > t) continue;
+      const row = m.grade === 'h100' ? 0 : m.grade === 'miss' ? 1 : m.grade === 'h50' ? 2 : -1;
+      if (row < 0) continue;
+      const x = X + W * clamp01((m.time - s.first) / Math.max(1, s.last - s.first));
+      g.rect(x, 266 + row * 7, 1.5, 7).fill([0x3fe060, 0xff5050, 0xffffff][row]!);
+    }
   }
 }
 
-/** Un carril por dedo: las pulsaciones se desplazan hacia la izquierda, con el total a la derecha. */
+/** Un carril por dedo: cada toque es un recuadro tan largo como su duración, que se aleja hacia la izquierda. */
 class Presses extends Container {
   private readonly g = new Graphics();
-  private readonly counts = [label(13), label(13)];
-  constructor() { super(); this.addChild(this.g, ...this.counts); }
+  private readonly counts = [label(13, 0xffffff, '700', 0.5), label(13, 0xffffff, '700', 0.5)];
+  private readonly keys = [label(11, 0xbbbbbb, '500', 0.5), label(11, 0xbbbbbb, '500', 0.5)];
+  private readonly bpms = [label(16, 0xffffff, '700', 1), label(16, 0xffffff, '700', 1)];
+  constructor() { super(); this.addChild(this.g, ...this.counts, ...this.keys, ...this.bpms); }
   update(t: number, s: OverlayState): void {
     const g = this.g.clear();
     const fingers = s.show.keys ? s.fingers : null;
-    this.counts.forEach((text, id) => {
-      text.visible = !!fingers;
-      if (!fingers) return;
-      const y = 178 + id * 22;
-      const step = (12 * s.rate), slots = 100;
+    for (const id of [0, 1]) {
+      const texts = [this.counts[id]!, this.keys[id]!, this.bpms[id]!];
+      for (const x of texts) x.visible = !!fingers;
+      if (!fingers) continue;
+      const y = 262 + id * 33, h = 26, right = 1239, width = 184;
+      const step = 4 * s.rate, slots = 230; // 4 ms reales por muestra
+      const starts: number[] = [];
       let from = -1;
       for (let i = 0; i <= slots; i++) {
-        const down = i < slots && fingers.fingerAt(id, t - (slots - 1 - i) * step) !== null;
-        if (down && from < 0) from = i;
+        const time = t - (slots - 1 - i) * step;
+        const down = i < slots && fingers.fingerAt(id, time) !== null;
+        if (down && from < 0) { from = i; starts.push(time); }
         else if (!down && from >= 0) {
-          g.roundRect(1120 + from * 1.3, y, Math.max(3, (i - from) * 1.3), 12, 2).fill({ color: PINK, alpha: 0.9 });
+          const x = right - width + (from / slots) * width;
+          const w = Math.max(2.5, ((i - from) / slots) * width);
+          g.roundRect(x, y, w, h, Math.min(3, w / 2)).fill({ color: PINK, alpha: 0.12 + 0.48 * (i / slots) });
           from = -1;
         }
       }
-      put(text, String(fingers.pressCount(id, t)), 1257, y + 6);
-    });
+      const held = fingers.fingerAt(id, t) !== null;
+      g.rect(1242, y, 5, h).fill({ color: held ? 0xf4c8ca : PINK, alpha: held ? 1 : 0.8 });
+      // BPM del dedo: un toque equivale a medio tiempo (dos dedos alternando en 1/4).
+      const gap = starts.length > 1 ? (starts[starts.length - 1]! - starts[starts.length - 2]!) / s.rate : 0;
+      put(texts[2]!, gap > 0 ? `${Math.round(30000 / gap)}bpm` : '', 1228, y + h / 2);
+      put(texts[0]!, String(fingers.pressCount(id, t)), 1263, y + 8);
+      put(texts[1]!, `k${id + 1}`, 1263, y + 20);
+    }
   }
 }
 
@@ -320,7 +364,7 @@ export class VideoOverlay {
     p.graph.update(t, s);
     p.presses.update(t, s);
     const since = (t - s.last - 500 * s.rate) / (500 * s.rate);
-    this.screen.visible = since > 0 && (s.resultsAt === null || t < s.resultsAt);
+    this.screen.visible = s.show.mapStats && since > 0 && (s.resultsAt === null || t < s.resultsAt);
     if (this.screen.visible) {
       this.end.update(s.map);
       this.end.y = -62 * (1 - out(since));
