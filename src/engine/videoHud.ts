@@ -25,7 +25,7 @@ const PITCH = 43.7;
 const LEFT = 1026;
 const WIDTH = 200;
 const SWAP_MS = 170;
-const GRADE_COLORS: Record<string, number> = { X: 0xffd966, XH: 0xe8eef5, S: 0xffd966, SH: 0xe8eef5, A: 0x7be08a, B: 0x6fb7ff, C: 0xc58bff, D: 0xff6b6b };
+const GRADE_COLORS: Record<string, number> = { X: 0xf0b45b, XH: 0xc7d0e0, S: 0xf0b45b, SH: 0xc7d0e0, A: 0x6ce5b1, B: 0x69aefc, C: 0xb48cff, D: 0xff7b93 };
 
 const text = (size: number, weight: '500' | '700', fill = 0xffffff): Text =>
   new Text({ text: '', style: { fontFamily: 'Nunito, sans-serif', fontSize: size, fontWeight: weight, fill }, resolution: 2 });
