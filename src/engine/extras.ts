@@ -1,5 +1,5 @@
 /** Extras opcionales en coordenadas de pantalla (1280×720). Se redibujan a partir del tiempo. */
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import type { Beatmap } from '../beatmap/types';
 import type { JudgmentEvent } from '../replay/judgments';
 import type { GameplayConfig } from './gameplayConfig';
@@ -38,28 +38,12 @@ export function strainCurve(objects: readonly { time: number; pos: { x: number; 
 export class Extras {
   readonly view = new Container();
   private readonly g = new Graphics();
-  private readonly texts: Text[] = [];
-  private used = 0;
   private curve: { map: Beatmap; values: number[] } | null = null;
   constructor() { this.view.addChild(this.g); }
 
-  private label(text: string, x: number, y: number, size: number, color = 0xffffff, center = false): void {
-    let t = this.texts[this.used];
-    if (!t) { t = new Text({ text: '', style: { fontFamily: 'sans-serif', fontWeight: '700', align: 'center' } }); this.texts.push(t); this.view.addChild(t); }
-    this.used++;
-    t.text = text;
-    t.style.fontSize = size;
-    t.style.fill = color;
-    t.anchor.set(center ? 0.5 : 0);
-    t.position.set(x, y);
-    t.visible = true;
-  }
-
   render(t: number, cfg: GameplayConfig, s: ExtrasState | null): void {
     const g = this.g.clear();
-    this.used = 0;
     if (s && s.map.hitObjects.length) this.draw(t, cfg, s, g);
-    for (let i = this.used; i < this.texts.length; i++) this.texts[i]!.visible = false;
   }
 
   private draw(t: number, cfg: GameplayConfig, s: ExtrasState, g: Graphics): void {
@@ -91,18 +75,6 @@ export class Extras {
       const progress = (t - first) / Math.max(1, objects[objects.length - 1]!.time - first);
       this.curve.values.forEach((v, i) => {
         g.rect(340 + i * 6, 680 - v * 50, 5, v * 50 + 1).fill({ color: i / 100 <= progress ? 0x66ccff : 0xffffff, alpha: 0.45 });
-      });
-    }
-    if (cfg.leaderboard || s.online) {
-      const rows = [...(s.online?.rivals ?? parseRivals(cfg.rivals)).map((r) => ({ ...r, me: false })), { name: s.online?.playerName ?? 'Tú', score: Math.round(s.score), me: true }]
-        .sort((a, b) => b.score - a.score);
-      const mine = rows.findIndex((r) => r.me);
-      const start = Math.max(0, Math.min(mine - 3, rows.length - 6));
-      rows.slice(start, start + 6).forEach((r, i) => {
-        const y = 200 + i * 48;
-        g.roundRect(8, y, 220, 44, 6).fill({ color: r.me ? 0x2a6f8f : 0x000000, alpha: 0.55 });
-        this.label(`${start + i + 1}. ${r.name}`, 16, y + 4, 16);
-        this.label(r.score.toLocaleString('es'), 16, y + 23, 14, 0xcccccc);
       });
     }
     if (cfg.beatPulse) {

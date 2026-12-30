@@ -16,10 +16,13 @@ import { computeModEffects, flashlightRadius, hiddenAlpha, type ModEffects } fro
 import { defaultSkinConfig } from './skin';
 import { sliderBodyGeometry, danserSliderLayers, sliderBodyLayers, sliderBorderColorFor } from './sliderBody';
 import { sliderTickPosition } from './sliderTicks';
+import { videoArrow, videoBall, videoDisc, videoNumber, videoSliderLayers, videoTint } from './videoStyle';
 import type { DroidHudAnchor, DroidHudLayout, DroidSkin } from './skin';
 import { statsAt, type StatTimeline } from '../replay/gameplayStats';
 import type { PpTimeline } from '../replay/ppTimeline';
 import { RollingSeries } from './rolling';
+import { VideoHud, type Live } from './videoHud';
+import { parseRivals } from './extras';
 import { healthBarState } from './healthBar';
 import { HudFont, digitCellWidths } from './hudFont';
 import { applyPieceScale, comboNumberText, layoutComboNumber, pieceScale } from './comboNumber';
@@ -157,6 +160,16 @@ function makeApproach(color: number, r: number): Graphics {
   const g = new Graphics();
   g.circle(0, 0, r).stroke({ width: r * 0.07, color, alpha: 1 });
   return g;
+}
+
+/** Grado en vivo: reglas de osu!standard como `calculateGrade` de tosu (github.com/tosuapp/tosu, LGPL-3.0). */
+function liveGrade(s: { n300: number; n100: number; n50: number; misses: number }, silver: boolean): string {
+  const total = s.n300 + s.n100 + s.n50 + s.misses;
+  const r = total ? s.n300 / total : 1;
+  const clean = s.misses === 0;
+  const grade = r === 1 ? 'X' : r > 0.9 && s.n50 / total < 0.01 && clean ? 'S'
+    : (r > 0.8 && clean) || r > 0.9 ? 'A' : (r > 0.7 && clean) || r > 0.8 ? 'B' : r > 0.6 ? 'C' : 'D';
+  return silver && (grade === 'X' || grade === 'S') ? `${grade}H` : grade;
 }
 
 /** Arcoíris de danser (8°/s), en pasos de 0,5 s para no redibujar cada slider en cada fotograma. */
@@ -298,7 +311,7 @@ class SliderView implements View {
   private bodyLastRange = '';
   private baseColor = 0;
   private layerKey = '';
-  private layersFor: ((style: 'danser' | 'skin', color: number) => ReturnType<typeof sliderBodyLayers>) | null = null;
+  private layersFor: ((style: GameplayConfig['sliderStyle'], color: number) => ReturnType<typeof sliderBodyLayers>) | null = null;
   private readonly endBase: { x: number; y: number };
   private readonly tickLayer = new Container();
   private readonly tickViews: { sprite: Sprite | Graphics; time: number }[] = [];
@@ -329,8 +342,10 @@ class SliderView implements View {
     skin: DroidSkin | null = null,
     private readonly cursorIsFollowing: (t: number, x: number, y: number, radius: number) => boolean = () => false,
     borderColor = 0xffffff,
+    private readonly video = false,
   ) {
-    this.skin = skin;
+    // El estilo del video dibuja sus propias piezas: sin texturas de la skin.
+    this.skin = video ? null : skin;
     this.followRadius = r * 2.4;
     this.renderer = app.renderer;
     const pts = o.path.points;
@@ -340,8 +355,9 @@ class SliderView implements View {
       const bodyShape = new Container();
       const cfg = skin?.config ?? defaultSkinConfig();
       this.baseColor = color;
-      this.layersFor = (style, bodyColor) => (style === 'danser' ? danserSliderLayers(r, bodyColor) : sliderBodyLayers(cfg, r, o.pixelLength, bodyColor, borderColor));
-      const bodyLayers = this.layersFor('skin', color);
+      this.layersFor = (style, bodyColor) => (style === 'video' ? videoSliderLayers(r, bodyColor)
+        : style === 'danser' ? danserSliderLayers(r, bodyColor) : sliderBodyLayers(cfg, r, o.pixelLength, bodyColor, borderColor));
+      const bodyLayers = this.layersFor(video ? 'video' : 'skin', color);
 
       drawSliderBody(bodyShape, pts, bodyLayers);
 
@@ -379,6 +395,7 @@ class SliderView implements View {
     }
 
     this.bodyG = body;
+    skin = this.skin;
 
     // osu!droid crea un SliderTickSprite por cada nodo interior y usa
     // `sliderscorepoint` de la skin (no sliderpoint10/30).
@@ -411,12 +428,12 @@ class SliderView implements View {
     const circleTexture = skin?.texture('sliderstartcircle') ?? skin?.texture('hitcircle');
     const overlayTexture = skin?.texture('sliderstartcircleoverlay') ?? skin?.texture('hitcircleoverlay');
     if (circleTexture) { const sp = new Sprite(circleTexture); sp.anchor.set(0.5); applyPieceScale(sp, r); sp.tint = color; this.headSprite = sp; this.head.addChild(sp); if (overlayTexture && skin?.config.hitCircleOverlayAboveNumber === false) { const overlay = new Sprite(overlayTexture); overlay.anchor.set(0.5); applyPieceScale(overlay, r); this.headOverlaySprite = overlay; this.head.addChild(overlay); } }
-    else this.head.addChild(makeDisc(color, r));
-    this.head.addChild(makeNumber(o.comboNumber, r, skin));
+    else this.head.addChild(video ? videoDisc(color, r) : makeDisc(color, r));
+    this.head.addChild(video ? videoNumber(o.comboNumber, r) : makeNumber(o.comboNumber, r, skin));
     if (circleTexture && overlayTexture && skin?.config.hitCircleOverlayAboveNumber !== false) { const overlay = new Sprite(overlayTexture); overlay.anchor.set(0.5); applyPieceScale(overlay, r); this.headOverlaySprite = overlay; this.head.addChild(overlay); }
     const approachTexture = skin?.texture('approachcircle');
     if (approachTexture) { const sp = new Sprite(approachTexture); sp.anchor.set(0.5); fitSprite(sp, approachTexture, r * 2); sp.tint = color; this.approachBaseScale = sp.scale.x; this.approach = sp; }
-    else this.approach = makeApproach(color, r);
+    else this.approach = makeApproach(video ? videoTint(color) : color, r);
     this.approach.position.set(o.pos.x, o.pos.y);
 
     // The end circle belongs to the slider tail (the initial endpoint for an
@@ -434,9 +451,9 @@ class SliderView implements View {
     }
 
     const ballTexture = skin?.texture('sliderb');
-    const ballG = ballTexture ? new Sprite(ballTexture) : new Graphics();
+    const ballG = ballTexture ? new Sprite(ballTexture) : video ? videoBall(r) : new Graphics();
     if (ballG instanceof Sprite) { ballG.anchor.set(0.5); applyPieceScale(ballG, r); this.ballBaseScaleX = ballG.scale.x; this.ballSprite = ballG; }
-    else { ballG.circle(0, 0, r * 0.9).fill({ color: 0xffffff, alpha: 0.9 }); ballG.circle(0, 0, r * 0.9).stroke({ width: r * 0.1, color, alpha: 1 }); }
+    else if (!video) { ballG.circle(0, 0, r * 0.9).fill({ color: 0xffffff, alpha: 0.9 }); ballG.circle(0, 0, r * 0.9).stroke({ width: r * 0.1, color, alpha: 1 }); }
     this.followRing = new Graphics();
     const followTexture = skin?.texture('sliderfollowcircle');
     if (followTexture) {
@@ -450,7 +467,7 @@ class SliderView implements View {
       this.followSprite = follow;
       this.ball.addChild(follow);
     }
-    else { this.followRing.circle(0, 0, r * 2.4).stroke({ width: r * 0.12, color: 0xffffff, alpha: 0.55 }); this.ball.addChild(this.followRing); }
+    else { this.followRing.renderable = !video; this.followRing.circle(0, 0, r * 2.4).stroke({ width: r * 0.12, color: 0xffffff, alpha: 0.55 }); this.ball.addChild(this.followRing); }
     this.ball.addChild(ballG);
     // The follow ring is a contact indicator, not a permanent slider decoration.
     if (this.followSprite) this.followSprite.visible = false;
@@ -526,11 +543,11 @@ class SliderView implements View {
     const p = path.positionAt(atProgress);
     const q = path.positionAt(atProgress === 1 ? Math.max(0, 1 - 12 / Math.max(1, path.length)) : Math.min(1, 12 / Math.max(1, path.length)));
     const texture = skin?.texture('reversearrow');
-    const g: Graphics | Sprite = texture ? new Sprite(texture) : new Graphics();
+    const g: Graphics | Sprite = texture ? new Sprite(texture) : this.video ? videoArrow(r) : new Graphics();
     if (g instanceof Sprite) {
       g.anchor.set(0.5);
       applyPieceScale(g, r);
-    } else {
+    } else if (!this.video) {
       const s = r * 0.5;
       g.poly([-s, -s * 0.8, s, 0, -s, s * 0.8]).fill({ color: 0xffffff, alpha: 0.95 });
     }
@@ -552,7 +569,8 @@ class SliderView implements View {
     let from = 0;
     let to = snakeIn;
     // Snake-out: solo en el último recorrido y si la cabeza se golpeó; la cola sigue a la bola.
-    const snakeOut = this.gameplay.snakingOutSliders && (this.judge?.hit ?? false) && t >= this.judge!.time;
+    // En el video el cuerpo no se recoge: solo se desvanece.
+    const snakeOut = !this.video && this.gameplay.snakingOutSliders && (this.judge?.hit ?? false) && t >= this.judge!.time;
     const lastSpanStart = o.time + (o.slides - 1) * o.slideDuration;
     if (snakeOut && t >= lastSpanStart) {
       const frac = clamp01((t - lastSpanStart) / o.slideDuration);
@@ -925,6 +943,8 @@ export class PlayfieldRenderer {
   /** HUD en coordenadas de pantalla (1280×720): las anclas de skin.json se refieren a la pantalla, no al campo de juego. */
   private readonly hud = new Container();
   private readonly extras = new Extras();
+  private readonly videoHud = new VideoHud();
+  private maxPpSeries: RollingSeries | null = null;
   private online: OnlineBoard | null = null;
   private readonly merged = new Container({ filters: [new AlphaFilter()] });
   private readonly scoreDigits = new Container();
@@ -1003,7 +1023,7 @@ export class PlayfieldRenderer {
     this.healthBar.addChild(this.hbBg, this.hbBgFallback, this.hbFill, this.hbFillFallback, this.hbMask, this.hbMarkerFallback, this.hbMarker, this.hbExplode);
     this.healthBar.visible = false;
     this.hud.addChild(this.healthBar, this.comboFont.container, this.comboPopFont.container, this.scoreFont.container, this.accFont.container, this.ppFont.container, this.comboDigits, this.comboText, this.scoreDigits, this.scoreText, this.accText, this.ppText, this.hitErrorMeter, this.progressMeter, this.pie, this.npsCounter.view, this.bpmCounter.view, this.tpsCounter.view, this.colorMeter, this.urText, this.avgOffsetText, this.extraHud.view, this.sectionSprite, this.sectionMark);
-    this.hud.addChild(this.extras.view);
+    this.hud.addChild(this.extras.view, this.videoHud.view);
     this.sectionSprite.anchor.set(0.5);
     this.sectionSprite.position.set(VIEW_W / 2, VIEW_H / 2);
     this.sectionMark.position.set(VIEW_W / 2, VIEW_H / 2);
@@ -1137,8 +1157,27 @@ export class PlayfieldRenderer {
   }
 
   /** Datos del panel de resultados; solo se muestra si la línea de tiempo lo incluye. */
-  setOnlineBoard(board: OnlineBoard | null): void {
+  setOnlineBoard(board: OnlineBoard | null): Promise<void> {
     this.online = board;
+    return this.videoHud.loadAvatars(board);
+  }
+
+  private drawVideoHud(t: number): void {
+    const g = this.gameplay;
+    const stats = this.stats;
+    const mods = this.results?.mods ?? [];
+    const live: Live | null = this.judgments && stats ? {
+      score: (time) => this.scoreSeries?.at(time) ?? 0,
+      pp: this.ppSeries ? (time) => this.ppSeries!.at(time) : null,
+      maxPp: this.maxPpSeries ? (time) => this.maxPpSeries!.at(time) : null,
+      combo: (time) => statsAt(stats, time).combo,
+      accuracy: (time) => statsAt(stats, time).accuracy,
+      grade: (time) => liveGrade(statsAt(stats, time), mods.some((m) => m === 'HD' || m === 'FL')),
+      mods,
+    } : null;
+    const rivals = g.leaderboard || this.online ? this.online?.rivals ?? parseRivals(g.rivals) : null;
+    const me = { name: this.online?.playerName ?? this.results?.player ?? 'Tú', avatar: this.online?.playerAvatar };
+    this.videoHud.update(t, live, rivals, me, g.showDpp);
   }
 
   setResults(results: ResultsData | null): void {
@@ -1237,6 +1276,8 @@ export class PlayfieldRenderer {
   /** Estadísticas nativas (StatisticV2): combo, puntuación y precisión del HUD salen de aquí. */
   setPp(pp: PpTimeline | null): void {
     this.ppSeries = pp ? new RollingSeries(pp.samples.map((x) => ({ time: x.time, value: x.value })), 0) : null;
+    const max = pp?.samples.filter((x) => x.max !== undefined) ?? [];
+    this.maxPpSeries = max.length ? new RollingSeries(max.map((x) => ({ time: x.time, value: x.max! })), max[0]!.max!) : null;
   }
 
   setStats(tl: StatTimeline | null): void {
@@ -1286,6 +1327,7 @@ export class PlayfieldRenderer {
     hide(g.showUnstableRate, this.urText);
     hide(g.showProgressBar, this.progressMeter, this.pie);
     this.drawCounters(t);
+    this.drawVideoHud(t);
     this.extraHud.update({
       t,
       counts: this.stats ? statsAt(this.stats, t) : null,
@@ -1659,7 +1701,7 @@ export class PlayfieldRenderer {
     const skin = this.skin;
     const layout = skin?.hudItem('pp_counter')
       ?? (this.gameplay.showDpp ? { type: 'pp_counter', x: -17, y: 86, anchor: 'TopRight', origin: 'TopRight', scale: 0.6 } as const : undefined);
-    if (!layout || !this.ppSeries) { this.ppFont.container.visible = false; this.ppText.visible = false; return; }
+    if (!layout || !this.ppSeries || this.gameplay.showDpp) { this.ppFont.container.visible = false; this.ppText.visible = false; return; }
     const prefix = skin?.config.scorePrefix ?? 'score';
     const text = `${Math.round(this.ppSeries.at(t))}dpp`;
     const ok = this.ppFont.set(text, this.fontOpts(prefix, -(skin?.config.scoreOverlap ?? 0), {}));
@@ -1831,6 +1873,7 @@ export class PlayfieldRenderer {
       },
       // GameScene: borde del .osu; un sliderBorderColor de skin.json lo sustituye; si no hay ninguno, blanco.
       sliderBorderColorFor(this.skin?.config ?? null, map.sliderBorderColor),
+      this.gameplay.sliderStyle === 'video',
       );
       view.gameplay = this.gameplay;
       view.judge = this.judgeFor(index);

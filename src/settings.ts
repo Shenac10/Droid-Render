@@ -9,9 +9,10 @@ export const OPTION_KEYS = [
 ] as const satisfies readonly (keyof GameplayConfig)[];
 export type RenderOptions = Partial<Pick<GameplayConfig, (typeof OPTION_KEYS)[number]>>;
 
-export const PRESETS: Record<'skin' | 'danser' | 'droid', RenderOptions> = {
+export const PRESETS: Record<'skin' | 'danser' | 'droid' | 'video', RenderOptions> = {
   skin: {}, // predeterminado: tu skin intacta, con animaciones y cursor de danser
   danser: { sliderStyle: 'danser', colorStyle: 'rainbow' },
+  video: { sliderStyle: 'video', leaderboard: true, showDpp: true },
   droid: { sceneStyle: 'droid', animationStyle: 'droid', cursorStyle: 'droid', followPoints: false },
 };
 

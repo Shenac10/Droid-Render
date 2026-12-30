@@ -40,8 +40,8 @@ export interface GameplayConfig {
   animationStyle: 'danser' | 'droid';
   /** Cursor: el propio de danser, el de la skin dibujado como danser, o el de osu!droid. */
   cursorStyle: 'danser' | 'skin' | 'droid';
-  /** Cuerpo de slider y colores de objetos: los de danser o los de la skin/mapa. */
-  sliderStyle: 'danser' | 'skin';
+  /** Cuerpo de slider: danser o skin/mapa. 'video' dibuja también círculos, bola y flechas como la grabación de referencia. */
+  sliderStyle: 'danser' | 'skin' | 'video';
   colorStyle: 'rainbow' | 'skin';
   danserCursorSize: number;
   cursorTrailLength: number;

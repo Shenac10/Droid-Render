@@ -629,3 +629,13 @@ Triggers HitSound*/Passing/Failing (simplificados: sin grupos; el set de sonido 
 - Verificado: build, pruebas y clip de Bang Bang [Class of '09] con replay real en Chrome (no el mapa completo).
 - Ajuste posterior: cabeza y puntos más grandes (tamaño cercano al cursor de skin anterior), puntos de 280 ms en el color principal. Por defecto `cursorRainbow` desactivado y `cursorHue` 60 (amarillo), también para `danser`.
 - Corrección: `droid` usa las imágenes de cursor de la skin (`cursor`, `cursormiddle`, `cursortrail`) con la animación de marcas y difuminado. El tamaño es el del cursor de skin; color, arcoíris y brillo solo aplican si la skin no trae cursor. Sustituye lo dicho arriba sobre texturas y opciones compartidas.
+
+
+## Paso 51 — Sliders, marcador y dpp como el video — v0.46.0
+
+- `sliderStyle: 'video'`: solo sliders (cuerpo, cabeza, bola, flecha; sin follow circle ni snaking de salida). Los círculos no cambian.
+- Marcador lateral nuevo (8 filas, orden por pp, deslizamiento al adelantar, avatar, grado, mods). Ya no exige que nombre y puntuación del replay figuren en el marcador.
+- `showDpp`: cuadro «dpp / máximo alcanzable». El máximo es una estimación propia.
+- Dígitos rodantes (~150 ms) en la fila propia y en el dpp.
+- No probado contra las API reales: los campos se tomaron de sengo_bot.
+- Basado en tosu (LGPL-3.0): regla de grados y dpp alcanzable. Rodado de dígitos con la duración y curva de Odometer (overlays de tosuapp/counters). La disposición del marcador sale del video; tosu no dibuja uno.

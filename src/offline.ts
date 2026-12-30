@@ -131,7 +131,7 @@ export class OfflineSession {
 
     const resultsSeconds = scene.results ? resultsSecondsOf(renderer.gameplay) : 0;
     renderer.setResults(scene.results);
-    renderer.setOnlineBoard(src.online ?? null);
+    await renderer.setOnlineBoard(src.online ?? null);
     renderer.setTimeline(sceneTimeline(scene.map, scene.fx, resultsSeconds, renderer.gameplay));
     renderer.setBackground(null);
     if (scene.map.background) {

@@ -128,7 +128,7 @@ async function main(): Promise<void> {
     if (replay !== onlineFor) {
       onlineFor = replay;
       online = replay ? await loadOnlineBoard(replay) : null;
-      renderer.setOnlineBoard(online?.board ?? null);
+      await renderer.setOnlineBoard(online?.board ?? null);
     }
     const notes: string[] = online ? [online.note] : [];
     let osuBytes: Uint8Array | null = null;

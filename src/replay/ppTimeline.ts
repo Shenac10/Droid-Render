@@ -19,6 +19,8 @@ export interface PpSample {
   time: number;
   /** PP total (dpp) tras el resultado del objeto, sin redondear. */
   value: number;
+  /** dpp alcanzable al terminar si no hay más errores. */
+  max?: number;
 }
 
 export interface PpTimeline {
@@ -56,11 +58,22 @@ export function buildPpTimeline(osuText: string, mods: Mod[], tl: StatTimeline):
     for (const s of tl.ppSamples) {
       const t = timed[s.objectIndex];
       if (!t) continue;
-      const perf = new DroidPerformanceCalculator(t.attributes).calculate(
-        performanceOptions(s.snap, t.sliderCount, t.sliderTickCount, t.sliderRepeatCount),
-      );
+      const options = performanceOptions(s.snap, t.sliderCount, t.sliderTickCount, t.sliderRepeatCount);
+      const perf = new DroidPerformanceCalculator(t.attributes).calculate(options);
+      const last = timed[timed.length - 1]!;
+      const full = last.attributes.maxCombo;
+      // Como `calculateMaxAchievableScore` de tosu (LGPL-3.0): lo que falta cuenta como 300 y el combo
+      // alcanzable es el mayor entre el máximo ya hecho y el actual más el restante.
+      const best = new DroidPerformanceCalculator(last.attributes).calculate({
+        ...options,
+        combo: Math.min(full, Math.max(s.snap.maxCombo, s.snap.combo + full - t.attributes.maxCombo)),
+        accPercent: new Accuracy({
+          n300: Math.max(0, timed.length - s.snap.n100 - s.snap.n50 - s.snap.misses),
+          n100: s.snap.n100, n50: s.snap.n50, nmiss: s.snap.misses,
+        }),
+      }).total;
       // Igual que HUDPPCounter: un NaN no se muestra (se trata como 0).
-      samples.push({ time: s.time, value: Number.isFinite(perf.total) ? perf.total : 0 });
+      samples.push({ time: s.time, value: Number.isFinite(perf.total) ? perf.total : 0, ...(Number.isFinite(best) ? { max: best } : {}) });
     }
     // Un .osu sin objetos que casen con el replay no produce muestras: se informa como fallo.
     if (samples.length === 0 && tl.ppSamples.length > 0) return null;
