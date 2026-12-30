@@ -47,7 +47,7 @@ export function meterState(hits: readonly TimingHit[], t: number, w: Windows, ra
   const arrow = from + (to - from) * outQuad(Math.min(1, Math.max(0, t - start) / ARROW_MS));
   // La barra entera se apaga entre 4 y 5 s después del último golpe.
   const idle = (t - start) / rate;
-  const alpha = n === 0 ? 0 : idle <= 4000 ? 1 : 1 - Math.min(1, (idle - 4000) / 1000) ** 2;
+  const alpha = n === 0 ? 1 : idle <= 4000 ? 1 : 1 - Math.min(1, (idle - 4000) / 1000) ** 2;
   const unstableRate = n ? (Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2)) * 10) / rate : 0;
   return { arrow, alpha, unstableRate, points };
 }
