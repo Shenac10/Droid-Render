@@ -42,19 +42,6 @@ export function skillCurves(objects: readonly { time: number; pos: { x: number; 
   };
   return [normalize(speed), normalize(aim), normalize(reading)];
 }
-  const out = new Array<number>(buckets).fill(0);
-  if (objects.length < 2) return out;
-  const from = objects[0]!.time;
-  const length = Math.max(1, objects[objects.length - 1]!.time - from);
-  for (let i = 1; i < objects.length; i++) {
-    const a = objects[i - 1]!;
-    const b = objects[i]!;
-    const k = Math.min(buckets - 1, Math.floor(((b.time - from) / length) * buckets));
-    out[k]! += (50 + Math.hypot(b.pos.x - a.pos.x, b.pos.y - a.pos.y)) / Math.max(50, b.time - a.time);
-  }
-  const max = Math.max(...out, 1e-9);
-  return out.map((v) => v / max);
-}
 
 export class Extras {
   readonly view = new Container();
