@@ -1224,7 +1224,7 @@ export class PlayfieldRenderer {
     } : null;
     const rivals = g.leaderboard || this.online?.rivals.length ? (this.online?.rivals.length ? this.online.rivals : parseRivals(g.rivals)) : null;
     const me = { name: this.online?.playerName ?? this.results?.player ?? 'Tú', avatar: this.online?.playerAvatar };
-    this.videoHud.update(t, live, rivals, me, g.showDpp && !g.videoOverlay);
+    this.videoHud.update(t, live, rivals, me, g.showDpp && !g.videoOverlay, g.leaderboardMetric);
   }
 
   setResults(results: ResultsData | null): void {
