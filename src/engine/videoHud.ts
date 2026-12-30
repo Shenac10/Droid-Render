@@ -6,6 +6,7 @@ import '@fontsource/nunito/500.css';
 import '@fontsource/nunito/700.css';
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import type { BoardRow, OnlineBoard } from '../replay/onlineLeaderboard';
+import { MOD_ASPECT, modIcon } from './modIcons';
 import { ease, ROLL_MS, shortScore, transition } from './rollingDigits';
 
 export interface Live {
@@ -21,7 +22,7 @@ export interface Live {
 const ROWS = 8;
 const TOP = 102;
 const PITCH = 43.7;
-const LEFT = 1036;
+const LEFT = 1026;
 const WIDTH = 200;
 const SWAP_MS = 170;
 const GRADE_COLORS: Record<string, number> = { X: 0xffd966, XH: 0xe8eef5, S: 0xffd966, SH: 0xe8eef5, A: 0x7be08a, B: 0x6fb7ff, C: 0xc58bff, D: 0xff6b6b };
@@ -76,6 +77,7 @@ class RowView extends Container {
   readonly bg = new Graphics();
   readonly rank = text(13, '500');
   readonly avatar = new Sprite(Texture.EMPTY);
+  readonly placeholder = new Placeholder(27);
   readonly gradeText = text(15, '700');
   readonly playerName = text(12.5, '700');
   readonly score = new RollingText(11, '500', 0xc8c8c8);
@@ -90,6 +92,7 @@ class RowView extends Container {
     this.rank.anchor.set(0.5);
     this.rank.position.set(19, 0);
     this.avatar.position.set(32, -13);
+    this.placeholder.position.set(32, -13);
     this.gradeText.anchor.set(0.5);
     this.gradeText.position.set(55, 7);
     this.playerName.position.set(68, -19);
@@ -98,23 +101,69 @@ class RowView extends Container {
     this.pp.position.set(194, -19);
     this.acc.position.set(194, 1);
     this.mods.position.set(207, -9);
-    this.addChild(this.bg, this.rank, this.avatar, this.gradeText, this.playerName, this.score, this.combo, this.pp, this.acc, this.mods);
+    this.addChild(this.bg, this.rank, this.placeholder, this.avatar, this.gradeText, this.playerName, this.score, this.combo, this.pp, this.acc, this.mods);
   }
 
   setMods(mods: readonly string[]): void {
     const list = mods.filter((m) => m !== 'RV6').slice(0, 2);
-    if (list.join() === this.modsKey) return;
-    this.modsKey = list.join();
+    const key = list.map((m) => `${m}:${modIcon(m) ? 1 : 0}`).join();
+    if (key === this.modsKey) return;
+    this.modsKey = key;
     for (const child of this.mods.removeChildren()) child.destroy({ children: true });
+    const height = 16, width = height * MOD_ASPECT;
     list.forEach((m, i) => {
-      const box = new Graphics().roundRect(i * 17, 0, 16, 18, 4).fill({ color: 0xe58a86 });
+      const x = i * (width - 3);
+      const texture = modIcon(m);
+      if (texture) {
+        const icon = new Sprite(texture);
+        icon.setSize(width, height);
+        icon.position.set(x, 0);
+        this.mods.addChild(icon);
+        return;
+      }
+      const box = new Graphics().roundRect(x, 0, width - 4, height, 4).fill({ color: 0xe58a86 });
       const label = text(8, '700', 0x3a1210);
       label.text = m;
       label.anchor.set(0.5);
-      label.position.set(i * 17 + 8, 9);
+      label.position.set(x + (width - 4) / 2, height / 2);
       this.mods.addChild(box, label);
     });
   }
+}
+
+/** Recorta la foto en círculo. */
+function roundTexture(image: ImageBitmap): Texture {
+  const size = 128;
+  const canvas = new OffscreenCanvas(size, size);
+  const g = canvas.getContext('2d')!;
+  g.beginPath();
+  g.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+  g.clip();
+  const side = Math.min(image.width, image.height);
+  g.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, size, size);
+  return Texture.from(canvas.transferToImageBitmap());
+}
+
+/** Para quien no tiene foto: círculo con su inicial. */
+export class Placeholder extends Container {
+  private readonly disc = new Graphics();
+  private readonly initial: Text;
+  constructor(size: number) {
+    super();
+    this.initial = text(size * 0.55, '700');
+    this.initial.anchor.set(0.5);
+    this.initial.position.set(size / 2, size / 2);
+    this.disc.circle(size / 2, size / 2, size / 2).fill({ color: 0x4a4a55 });
+    this.addChild(this.disc, this.initial);
+  }
+  set(name: string): void { this.initial.text = name.slice(0, 1).toUpperCase(); }
+}
+
+async function fetchImage(url: string): Promise<ImageBitmap | null> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(8_000) });
+    return res.ok ? await createImageBitmap(await res.blob()) : null;
+  } catch { return null; }
 }
 
 export class VideoHud {
@@ -127,23 +176,34 @@ export class VideoHud {
   private readonly slash = new RollingText(21, '500');
   private readonly maxDpp = new RollingText(21, '500');
   private readonly avatars = new Map<string, Texture>();
+  private readonly flags = new Map<string, Texture>();
 
   constructor() {
     this.boardView.addChild(this.list);
     this.dppView.addChild(this.box, this.dpp, this.slash, this.maxDpp);
   }
 
-  avatar(url: string): Texture | null { return this.avatars.get(url) ?? null; }
+  avatar(url: string | undefined): Texture | null { return (url && this.avatars.get(url)) || null; }
+  flag(country: string | undefined): Texture | null { return (country && this.flags.get(country)) || null; }
 
-  /** Descarga los avatares; los que fallen se quedan como un cuadro gris. */
+  /** Descarga todas las fotos (y la bandera) antes de dibujar, con reintento en la dirección alternativa. */
   async loadAvatars(board: OnlineBoard | null): Promise<void> {
-    const urls = [board?.playerAvatar, ...(board?.rivals.map((r) => r.avatar) ?? [])].filter((u): u is string => !!u && !this.avatars.has(u));
-    await Promise.all(urls.map(async (url) => {
-      try {
-        const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
-        if (res.ok) this.avatars.set(url, Texture.from(await createImageBitmap(await res.blob())));
-      } catch { /* sin avatar */ }
-    }));
+    if (!board) return;
+    const queue = [{ url: board.playerAvatar, uid: board.playerUid }, ...board.rivals.map((r) => ({ url: r.avatar, uid: r.uid }))];
+    const worker = async (): Promise<void> => {
+      for (let item = queue.shift(); item; item = queue.shift()) {
+        const { url, uid } = item;
+        if (!url || this.avatars.has(url)) continue;
+        const image = (await fetchImage(url)) ?? (uid ? await fetchImage(`https://osudroid.moe/user/avatar/${uid}.png`) : null);
+        if (image) this.avatars.set(url, roundTexture(image));
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    const country = board.profile?.country;
+    if (country && !this.flags.has(country)) {
+      const image = await fetchImage(`https://flagcdn.com/w80/${country.toLowerCase()}.png`);
+      if (image) this.flags.set(country, Texture.from(image));
+    }
   }
 
   /** `rivals` null = sin marcador; `live.pp`/`live.maxPp` null = sin dpp. */
@@ -156,7 +216,7 @@ export class VideoHud {
   }
 
   private drawBoard(t: number, live: Live, rivals: readonly BoardRow[], me: { name: string; avatar?: string | undefined }): void {
-    // Con pp en todas las filas se ordena por pp (como el video); si no, por puntuación.
+    // Con pp en todas las filas se ordena por pp (estilo cpol); si no, por puntuación.
     const byPp = !!live.pp && rivals.length > 0 && rivals.every((r) => r.pp !== undefined);
     const key = (r: BoardRow): number => (byPp ? r.pp! : r.score);
     const sorted = [...rivals].sort((a, b) => key(b) - key(a));
@@ -202,10 +262,14 @@ export class VideoHud {
     row.rank.text = String(rank);
     row.playerName.text = (rival?.name ?? me.name).slice(0, 14);
     const url = rival ? rival.avatar : me.avatar;
-    const texture = url ? this.avatars.get(url) : undefined;
-    row.avatar.texture = texture ?? Texture.WHITE;
-    row.avatar.tint = texture ? 0xffffff : 0x4a4a55;
-    row.avatar.setSize(27, 27);
+    const texture = this.avatar(url);
+    row.placeholder.visible = !texture;
+    row.placeholder.set(rival?.name ?? me.name);
+    row.avatar.visible = !!texture;
+    if (texture) {
+      row.avatar.texture = texture;
+      row.avatar.setSize(27, 27);
+    }
     const grade = rival ? rival.grade ?? '' : live.grade(t);
     row.gradeText.text = grade.replace(/H$/, '');
     row.gradeText.style.fill = GRADE_COLORS[grade] ?? 0xffffff;

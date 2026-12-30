@@ -3,6 +3,7 @@
  * estadísticas y la gráfica de vida; las posiciones son las de `ScoringScene` de osu!droid, que es para las que están
  * dibujadas las skins de droid. La escena es de 1280×720, la resolución lógica del cliente en 16:9.
  */
+import { modIcon } from './modIcons';
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import type { ResultsData } from '../replay/results';
 import type { DroidSkin } from './skin';
@@ -173,7 +174,8 @@ export class ResultsScreen {
     let modX = markX - 30;
     const modY = 80 + (markH * 2) / 3;
     for (const acronym of r.mods) {
-      const texture = this.skin?.texture(`selection-mod-${MOD_ICONS[acronym] ?? ''}`);
+      const icon = modIcon(acronym);
+      const texture = icon ?? this.skin?.texture(`selection-mod-${MOD_ICONS[acronym] ?? ''}`);
       if (texture) {
         const s = place(new Sprite(texture), modX, modY);
         s.setSize(68, 66);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { videoSliderLayers, videoTint } from '../src/engine/videoStyle';
 import { sanitizeOptions, PRESETS } from '../src/settings';
 
-describe('estilo como el video', () => {
+describe('estilo estilo cpol', () => {
   it('tiñe casi blanco', () => {
     expect(videoTint(0xff0000)).toBe(0xffd9d9);
   });

@@ -1,4 +1,4 @@
-import { VideoOverlay, type MapInfo } from './videoOverlay';
+import { VideoOverlay, type MapStats } from './videoOverlay';
 import { strainCurve } from './extras';
 import { applyMove, parseMoves, type HudElement, type HudMoves } from './hudPositions';
 import { HitErrorMeter, METER_HEIGHT, METER_SCALE, meterWidth } from './hitErrorMeter';
@@ -20,12 +20,14 @@ import { computeModEffects, flashlightRadius, hiddenAlpha, type ModEffects } fro
 import { defaultSkinConfig } from './skin';
 import { sliderBodyGeometry, danserSliderLayers, sliderBodyLayers, sliderBorderColorFor } from './sliderBody';
 import { sliderTickPosition } from './sliderTicks';
-import { videoArrow, videoBall, videoDisc, videoNumber, videoSliderLayers, videoTint } from './videoStyle';
+import { videoSliderLayers } from './videoStyle';
+import { loadModIcons } from './modIcons';
 import type { DroidHudAnchor, DroidHudLayout, DroidSkin } from './skin';
 import { statsAt, type StatTimeline } from '../replay/gameplayStats';
 import type { PpTimeline } from '../replay/ppTimeline';
 import { RollingSeries } from './rolling';
 import { VideoHud, type Live } from './videoHud';
+import { ease, transition } from './rollingDigits';
 import { parseRivals } from './extras';
 import { healthBarState } from './healthBar';
 import { HudFont, digitCellWidths } from './hudFont';
@@ -345,10 +347,9 @@ class SliderView implements View {
     skin: DroidSkin | null = null,
     private readonly cursorIsFollowing: (t: number, x: number, y: number, radius: number) => boolean = () => false,
     borderColor = 0xffffff,
-    private readonly video = false,
+    bodyOnlyStdPc = false,
   ) {
-    // El estilo del video dibuja sus propias piezas: sin texturas de la skin.
-    this.skin = video ? null : skin;
+    this.skin = skin;
     this.followRadius = r * 2.4;
     this.renderer = app.renderer;
     const pts = o.path.points;
@@ -360,7 +361,7 @@ class SliderView implements View {
       this.baseColor = color;
       this.layersFor = (style, bodyColor) => (style === 'video' ? videoSliderLayers(r, bodyColor)
         : style === 'danser' ? danserSliderLayers(r, bodyColor) : sliderBodyLayers(cfg, r, o.pixelLength, bodyColor, borderColor));
-      const bodyLayers = this.layersFor(video ? 'video' : 'skin', color);
+      const bodyLayers = this.layersFor(bodyOnlyStdPc ? 'video' : 'skin', color);
 
       drawSliderBody(bodyShape, pts, bodyLayers);
 
@@ -431,12 +432,12 @@ class SliderView implements View {
     const circleTexture = skin?.texture('sliderstartcircle') ?? skin?.texture('hitcircle');
     const overlayTexture = skin?.texture('sliderstartcircleoverlay') ?? skin?.texture('hitcircleoverlay');
     if (circleTexture) { const sp = new Sprite(circleTexture); sp.anchor.set(0.5); applyPieceScale(sp, r); sp.tint = color; this.headSprite = sp; this.head.addChild(sp); if (overlayTexture && skin?.config.hitCircleOverlayAboveNumber === false) { const overlay = new Sprite(overlayTexture); overlay.anchor.set(0.5); applyPieceScale(overlay, r); this.headOverlaySprite = overlay; this.head.addChild(overlay); } }
-    else this.head.addChild(video ? videoDisc(color, r) : makeDisc(color, r));
-    this.head.addChild(video ? videoNumber(o.comboNumber, r) : makeNumber(o.comboNumber, r, skin));
+    else this.head.addChild(makeDisc(color, r));
+    this.head.addChild(makeNumber(o.comboNumber, r, skin));
     if (circleTexture && overlayTexture && skin?.config.hitCircleOverlayAboveNumber !== false) { const overlay = new Sprite(overlayTexture); overlay.anchor.set(0.5); applyPieceScale(overlay, r); this.headOverlaySprite = overlay; this.head.addChild(overlay); }
     const approachTexture = skin?.texture('approachcircle');
     if (approachTexture) { const sp = new Sprite(approachTexture); sp.anchor.set(0.5); fitSprite(sp, approachTexture, r * 2); sp.tint = color; this.approachBaseScale = sp.scale.x; this.approach = sp; }
-    else this.approach = makeApproach(video ? videoTint(color) : color, r);
+    else this.approach = makeApproach(color, r);
     this.approach.position.set(o.pos.x, o.pos.y);
 
     // The end circle belongs to the slider tail (the initial endpoint for an
@@ -454,9 +455,9 @@ class SliderView implements View {
     }
 
     const ballTexture = skin?.texture('sliderb');
-    const ballG = ballTexture ? new Sprite(ballTexture) : video ? videoBall(r) : new Graphics();
+    const ballG = ballTexture ? new Sprite(ballTexture) : new Graphics();
     if (ballG instanceof Sprite) { ballG.anchor.set(0.5); applyPieceScale(ballG, r); this.ballBaseScaleX = ballG.scale.x; this.ballSprite = ballG; }
-    else if (!video) { ballG.circle(0, 0, r * 0.9).fill({ color: 0xffffff, alpha: 0.9 }); ballG.circle(0, 0, r * 0.9).stroke({ width: r * 0.1, color, alpha: 1 }); }
+    else { ballG.circle(0, 0, r * 0.9).fill({ color: 0xffffff, alpha: 0.9 }); ballG.circle(0, 0, r * 0.9).stroke({ width: r * 0.1, color, alpha: 1 }); }
     this.followRing = new Graphics();
     const followTexture = skin?.texture('sliderfollowcircle');
     if (followTexture) {
@@ -470,7 +471,7 @@ class SliderView implements View {
       this.followSprite = follow;
       this.ball.addChild(follow);
     }
-    else { this.followRing.renderable = !video; this.followRing.circle(0, 0, r * 2.4).stroke({ width: r * 0.12, color: 0xffffff, alpha: 0.55 }); this.ball.addChild(this.followRing); }
+    else { this.followRing.circle(0, 0, r * 2.4).stroke({ width: r * 0.12, color: 0xffffff, alpha: 0.55 }); this.ball.addChild(this.followRing); }
     this.ball.addChild(ballG);
     // The follow ring is a contact indicator, not a permanent slider decoration.
     if (this.followSprite) this.followSprite.visible = false;
@@ -546,11 +547,11 @@ class SliderView implements View {
     const p = path.positionAt(atProgress);
     const q = path.positionAt(atProgress === 1 ? Math.max(0, 1 - 12 / Math.max(1, path.length)) : Math.min(1, 12 / Math.max(1, path.length)));
     const texture = skin?.texture('reversearrow');
-    const g: Graphics | Sprite = texture ? new Sprite(texture) : this.video ? videoArrow(r) : new Graphics();
+    const g: Graphics | Sprite = texture ? new Sprite(texture) : new Graphics();
     if (g instanceof Sprite) {
       g.anchor.set(0.5);
       applyPieceScale(g, r);
-    } else if (!this.video) {
+    } else {
       const s = r * 0.5;
       g.poly([-s, -s * 0.8, s, 0, -s, s * 0.8]).fill({ color: 0xffffff, alpha: 0.95 });
     }
@@ -573,7 +574,7 @@ class SliderView implements View {
     let to = snakeIn;
     // Snake-out: solo en el último recorrido y si la cabeza se golpeó; la cola sigue a la bola.
     // En el video el cuerpo no se recoge: solo se desvanece.
-    const snakeOut = !this.video && this.gameplay.snakingOutSliders && (this.judge?.hit ?? false) && t >= this.judge!.time;
+    const snakeOut = this.gameplay.snakingOutSliders && (this.judge?.hit ?? false) && t >= this.judge!.time;
     const lastSpanStart = o.time + (o.slides - 1) * o.slideDuration;
     if (snakeOut && t >= lastSpanStart) {
       const frac = clamp01((t - lastSpanStart) / o.slideDuration);
@@ -988,7 +989,7 @@ export class PlayfieldRenderer {
   private starSeries: RollingSeries | null = null;
   private finalStars: number | null = null;
   private sliderBreaks: number[] = [];
-  private mapInfo: { map: Beatmap; value: MapInfo } | null = null;
+  private curve: { map: Beatmap; value: readonly number[] } | null = null;
   private readonly progressMeter = new Graphics();
   private readonly pie = new Graphics();
   private readonly npsCounter = new StatCounter('Notes/sec');
@@ -1049,7 +1050,9 @@ export class PlayfieldRenderer {
       hitCounter: [this.extraHud.counterView], keys: [this.extraHud.keysView], mods: [this.extraHud.modsView],
       aim: [this.extras.aimView], strain: [this.extras.strainView],
       board: [this.videoHud.boardView], dpp: [this.videoHud.dppView],
-      topBar: [this.overlay.top], bottomBar: [this.overlay.bottom], graph: [this.overlay.graph], presses: [this.overlay.presses],
+      ovHp: [this.overlay.parts.ovHp], ovPlayer: [this.overlay.parts.ovPlayer], ovStars: [this.overlay.parts.ovStars], ovBpm: [this.overlay.parts.ovBpm],
+      ovScore: [this.overlay.parts.ovScore], ovAcc: [this.overlay.parts.ovAcc], ovCombo: [this.overlay.parts.ovCombo], ovPp: [this.overlay.parts.ovPp],
+      ovCounts: [this.overlay.parts.ovCounts], graph: [this.overlay.parts.graph], presses: [this.overlay.parts.presses],
     };
     this.hud.addChild(this.extras.view);
     for (const [id, children] of Object.entries(groups) as [HudElement, Container[]][]) {
@@ -1092,7 +1095,7 @@ export class PlayfieldRenderer {
     });
     host.appendChild(app.canvas);
     const renderer = new PlayfieldRenderer(app);
-    await renderer.loadIntro();
+    await Promise.all([renderer.loadIntro(), loadModIcons()]);
     return renderer;
   }
 
@@ -1211,7 +1214,7 @@ export class PlayfieldRenderer {
       grade: (time) => liveGrade(statsAt(stats, time), mods.some((m) => m === 'HD' || m === 'FL')),
       mods,
     } : null;
-    const rivals = g.leaderboard || this.online ? this.online?.rivals ?? parseRivals(g.rivals) : null;
+    const rivals = g.leaderboard || this.online?.rivals.length ? (this.online?.rivals.length ? this.online.rivals : parseRivals(g.rivals)) : null;
     const me = { name: this.online?.playerName ?? this.results?.player ?? 'Tú', avatar: this.online?.playerAvatar };
     this.videoHud.update(t, live, rivals, me, g.showDpp && !g.videoOverlay);
   }
@@ -1279,7 +1282,7 @@ export class PlayfieldRenderer {
   setScene(map: Beatmap, track: CursorTrack, fingers: FingerTrack | null = null, fx: ModEffects | null = null): void {
     this.clearViews();
     this.map = map;
-    this.mapInfo = null;
+    this.curve = null;
     this.track = track;
     this.fingers = fingers;
     this.applyFieldZoom();
@@ -1354,17 +1357,18 @@ export class PlayfieldRenderer {
     const snap = stats ? statsAt(stats, t) : null;
     const mods = this.results?.mods ?? [];
     const silver = mods.some((m) => m === 'HD' || m === 'FL');
-    const info = this.describeMap(map);
     const board = this.online;
-    const avatar = board?.playerAvatar ? this.videoHud.avatar(board.playerAvatar) : null;
+    const profile = board?.profile;
     const score = (time: number): number => this.scoreSeries?.at(time) ?? 0;
-    const timeline = g.sceneStyle === 'danser' ? this.timeline : null;
     this.overlay.update(t, {
-      info, rate, first, last, appears: first - this.preempt,
-      resultsAt: timeline?.results?.at ?? null,
-      thumbnail: this.bg.visible ? this.bg.texture : null, avatar,
+      rate, first, last, curve: this.densityCurve(map),
+      resultsAt: g.sceneStyle === 'danser' ? this.timeline?.results?.at ?? null : null,
+      map: this.mapStats(map),
+      avatar: this.videoHud.avatar(board?.playerAvatar),
+      flag: this.videoHud.flag(profile?.country),
       player: board?.playerName ?? this.results?.player ?? 'Autoplay',
-      rank: board ? 1 + board.rivals.filter((r) => r.score > score(t)).length : null,
+      countryRank: profile?.countryRank ?? null,
+      globalRank: profile?.globalRank ?? null,
       score,
       accuracy: (time) => (stats ? statsAt(stats, time).accuracy : 1),
       combo: (time) => (stats ? statsAt(stats, time).combo : 0),
@@ -1375,29 +1379,30 @@ export class PlayfieldRenderer {
       maxPp: this.maxPpSeries ? (time) => this.maxPpSeries!.at(time) : null,
       maxCombo: snap?.maxCombo ?? 0,
       hp: stats ? healthBarState(stats, t, rate, map.breaks).fill : 1,
-      counts: { sb: this.sliderBreaks.filter((time) => time <= t).length, miss: snap?.misses ?? 0, ok: snap?.n100 ?? 0, meh: snap?.n50 ?? 0, ur: snap?.unstableRate ?? 0 },
+      counts: (time) => {
+        const at = stats ? statsAt(stats, time) : null;
+        return { sb: this.sliderBreaks.filter((b) => b <= time).length, miss: at?.misses ?? 0, ok: at?.n100 ?? 0, meh: at?.n50 ?? 0, ur: at?.unstableRate ?? 0 };
+      },
       fingers: this.fingers,
       show: { score: g.showScore, hp: g.showHPBar, combo: g.showComboCounter, pp: g.showPPCounter, ur: g.showUnstableRate, keys: g.showKeyOverlay, graph: g.showProgressBar },
-    }, timeline ? timeline.introAt - 500 : first - this.preempt - 2500 * rate);
+    });
   }
 
-  private describeMap(map: Beatmap): MapInfo {
-    if (this.mapInfo?.map !== map) {
-      const fx = this.fx;
-      const rate = fx?.rate ?? 1;
-      const preempt = this.preempt / rate;
-      const hr = this.results?.mods.includes('HR') ?? false;
-      this.mapInfo = { map, value: {
-        title: map.title, artist: map.artist, version: map.version, mapper: map.creator,
-        ar: preempt > 1200 ? (1800 - preempt) / 120 : (1200 - preempt) / 150 + 5,
-        od: fx?.od ?? map.difficulty.od, hp: fx?.hp ?? map.difficulty.hp,
-        cs: hr ? Math.min(10, map.difficulty.cs * 1.3) : map.difficulty.cs,
-        preemptMs: preempt, hit300Ms: (fx?.windows.h300 ?? 50) / rate,
-        stars: null, bpm: bpmAt(map.timingPoints, map.hitObjects[0]!.time, rate),
-        curve: strainCurve(map.hitObjects, 60),
-      } };
-    }
-    return { ...this.mapInfo.value, stars: this.finalStars };
+  /** CS/AR/OD/HP ya con los mods, para la franja final. */
+  private mapStats(map: Beatmap): MapStats {
+    const preempt = this.preempt / (this.fx?.rate ?? 1);
+    const hr = this.results?.mods.includes('HR') ?? false;
+    return {
+      ar: preempt > 1200 ? (1800 - preempt) / 120 : (1200 - preempt) / 150 + 5,
+      od: this.fx?.od ?? map.difficulty.od, hp: this.fx?.hp ?? map.difficulty.hp,
+      cs: hr ? Math.min(10, map.difficulty.cs * 1.3) : map.difficulty.cs,
+      stars: this.finalStars,
+    };
+  }
+
+  private densityCurve(map: Beatmap): readonly number[] {
+    if (this.curve?.map !== map) this.curve = { map, value: strainCurve(map.hitObjects, 60) };
+    return this.curve.value;
   }
 
   private arrangeHud(): void {
@@ -1406,6 +1411,8 @@ export class PlayfieldRenderer {
     if (!this.hudEditing) return;
     this.hud.alpha = 1;
     for (const [id, group] of this.hudGroups) {
+      // Lo oculto se ve tenue mientras se edita, para poder recuperarlo.
+      group.alpha = Math.max(0.25, group.alpha);
       const b = group.getBounds();
       if (b.width <= 0 || b.height <= 0) continue;
       const on = id === this.hudSelected;
@@ -1470,6 +1477,8 @@ export class PlayfieldRenderer {
       fingers: this.fingers,
       mods: (this.results?.mods ?? []).filter((m) => m !== 'RV6'),
       show: { hitCounter: g.showHitCounter, keys: g.showKeyOverlay && !g.videoOverlay, mods: g.showMods },
+      // Con el overlay cpol van arriba a la derecha, para no tapar el marcador.
+      modsY: g.videoOverlay ? 14 : 130,
     });
     this.drawOverlay(t);
   }
@@ -1587,7 +1596,9 @@ export class PlayfieldRenderer {
     const urLayout = activeSkin?.hudItem('ur_counter');
     this.urText.visible = !!urLayout;
     if (urLayout) {
-      this.urText.text = `UR: ${(this.stats ? statsAt(this.stats, t).unstableRate : 0).toFixed(2)}`;
+      const stats = this.stats;
+      const ur = transition((time) => (stats ? statsAt(stats, time).unstableRate : 0), t);
+      this.urText.text = `UR: ${(ur.prev + (ur.value - ur.prev) * ease(ur.p)).toFixed(2)}`;
       placeHudText(this.urText, urLayout);
     }
     const avgLayout = activeSkin?.hudItem('avg_offset_counter') ?? (defaultHud ? HUD_DEFAULTS.avg_offset_counter : undefined);

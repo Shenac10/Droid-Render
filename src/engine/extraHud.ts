@@ -1,5 +1,6 @@
 /** Elementos opcionales al estilo o!rdr: contador de golpes, indicador de dedos y mods. Coordenadas de 1280×720. */
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics, Sprite, Text } from 'pixi.js';
+import { MOD_ASPECT, modIcon } from './modIcons';
 import type { FingerTrack } from '../replay/types';
 
 const label = (size: number, fill = 0xffffff): Text =>
@@ -11,6 +12,8 @@ export interface ExtraHudState {
   fingers: FingerTrack | null;
   mods: readonly string[];
   show: { hitCounter: boolean; keys: boolean; mods: boolean };
+  /** Borde superior de los iconos de mods. */
+  modsY: number;
 }
 
 export class ExtraHud {
@@ -20,16 +23,34 @@ export class ExtraHud {
   private readonly counter = [label(30, 0x88e070), label(30, 0xf0c040), label(30, 0xff5a5a)];
   private readonly boxes = new Graphics();
   private readonly keys = [label(20), label(20), label(20), label(20)];
-  private readonly mods = label(24);
+  private readonly mods = new Container();
+  private modsKey = '';
 
   constructor() {
     this.counter.forEach((text, i) => { text.position.set(16, 290 + i * 40); });
     for (const key of this.keys) key.anchor.set(0.5);
-    this.mods.anchor.set(1, 0);
     this.mods.position.set(1268, 130);
     this.counterView.addChild(...this.counter);
     this.keysView.addChild(this.boxes, ...this.keys);
     this.modsView.addChild(this.mods);
+  }
+
+  /** Iconos alineados a la derecha; un mod sin icono se escribe. */
+  private drawMods(mods: readonly string[]): void {
+    const key = mods.map((m) => `${m}:${modIcon(m) ? 1 : 0}`).join();
+    if (key === this.modsKey) return;
+    this.modsKey = key;
+    for (const child of this.mods.removeChildren()) child.destroy({ children: true });
+    let x = 0;
+    for (const acronym of [...mods].reverse()) {
+      const texture = modIcon(acronym);
+      const view = texture ? new Sprite(texture) : label(22);
+      if (view instanceof Sprite) view.setSize(36 * MOD_ASPECT, 36);
+      else view.text = acronym;
+      x -= view.width + 4;
+      view.position.set(x + 4, 0);
+      this.mods.addChild(view);
+    }
   }
 
   update(s: ExtraHudState): void {
@@ -50,7 +71,8 @@ export class ExtraHud {
       key.text = String(count);
       key.position.set(1245, y + 23);
     });
+    this.mods.y = s.modsY;
     this.mods.visible = s.show.mods && s.mods.length > 0;
-    this.mods.text = s.mods.join(' ');
+    if (this.mods.visible) this.drawMods(s.mods);
   }
 }
