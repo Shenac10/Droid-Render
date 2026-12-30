@@ -1299,7 +1299,7 @@ export class PlayfieldRenderer {
     this.preempt = eff.preempt;
     this.fadeIn = eff.fadeIn;
     this.approachScaleRatio = eff.approachScaleRatio;
-    this.radius = eff.radius;
+    this.radius = eff.radius * this.gameplay.hitCircleScale;
     this.dark.visible = eff.flashlight;
     this.dark.clear();
   }
