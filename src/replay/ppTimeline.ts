@@ -21,6 +21,8 @@ export interface PpSample {
   value: number;
   /** dpp alcanzable al terminar si no hay más errores. */
   max?: number;
+  /** Estrellas acumuladas hasta este objeto. */
+  stars?: number;
 }
 
 export interface PpTimeline {
@@ -73,7 +75,7 @@ export function buildPpTimeline(osuText: string, mods: Mod[], tl: StatTimeline):
         }),
       }).total;
       // Igual que HUDPPCounter: un NaN no se muestra (se trata como 0).
-      samples.push({ time: s.time, value: Number.isFinite(perf.total) ? perf.total : 0, ...(Number.isFinite(best) ? { max: best } : {}) });
+      samples.push({ time: s.time, stars: t.attributes.starRating, value: Number.isFinite(perf.total) ? perf.total : 0, ...(Number.isFinite(best) ? { max: best } : {}) });
     }
     // Un .osu sin objetos que casen con el replay no produce muestras: se informa como fallo.
     if (samples.length === 0 && tl.ppSamples.length > 0) return null;

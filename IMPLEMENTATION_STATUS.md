@@ -655,3 +655,15 @@ Pendiente / límites:
 - La pantalla de resultados y el section pass/fail no se mueven.
 
 Siguiente: probar con la skin del usuario. Retomar: `npm ci && npm test && npm run build`.
+
+## Paso 53 — Animaciones del video de referencia — v0.48.0
+
+Hecho (opción `videoOverlay`, activada por «Como el video»; `src/engine/videoOverlay.ts`):
+- Ficha del mapa que baja en la intro; barra superior con brazos de vida curvos, avatar, estrellas en vivo, BPM, puntuación rodante, precisión y grado.
+- Combo y pp abajo, UR y conteos sobre la barra de error (escalada para caber), gráfica de densidad, carriles de toques y barra CS/AR/OD/HP al final.
+
+No copiado: gráfica de playcount, favs/plays, bandera y ranking global (sin datos), rastro punteado del cursor (es estilo de skin). El marcador queda a la derecha (se puede mover).
+
+Pruebas: typecheck, 250 pruebas, build y capturas en Chrome headless con datos sintéticos.
+
+Pendiente: probar con un replay real. Retomar: `npm ci && npm test && npm run build`.

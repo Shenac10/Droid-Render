@@ -30,7 +30,7 @@ const text = (size: number, weight: '500' | '700', fill = 0xffffff): Text =>
   new Text({ text: '', style: { fontFamily: 'Nunito, sans-serif', fontSize: size, fontWeight: weight, fill }, resolution: 2 });
 
 /** Texto por celdas: al cambiar una, la anterior sale hacia arriba y la nueva entra desde abajo. */
-class RollingText extends Container {
+export class RollingText extends Container {
   private readonly cells: [Text, Text][] = [];
   constructor(private readonly size: number, private readonly weight: '500' | '700', private readonly fill = 0xffffff) { super(); }
 
@@ -132,6 +132,8 @@ export class VideoHud {
     this.boardView.addChild(this.list);
     this.dppView.addChild(this.box, this.dpp, this.slash, this.maxDpp);
   }
+
+  avatar(url: string): Texture | null { return this.avatars.get(url) ?? null; }
 
   /** Descarga los avatares; los que fallen se quedan como un cuadro gris. */
   async loadAvatars(board: OnlineBoard | null): Promise<void> {

@@ -8,6 +8,7 @@ export const HUD_ELEMENTS = {
   health: 'Barra de vida', score: 'Puntuación', accuracy: 'Precisión', combo: 'Combo', pp: 'PP', errorMeter: 'Barra de error',
   colorMeter: 'Error de colores', progress: 'Progreso', ur: 'UR', offset: 'Avg offset', nps: 'Notas/s', bpm: 'BPM', tps: 'Toques/s',
   hitCounter: '100/50/miss', keys: 'Dedos', mods: 'Mods', board: 'Marcador', dpp: 'dpp', aim: 'Aim error', strain: 'Strain',
+  topBar: 'Barra superior', bottomBar: 'Panel inferior', graph: 'Gráfica', presses: 'Toques',
 } as const;
 export type HudElement = keyof typeof HUD_ELEMENTS;
 

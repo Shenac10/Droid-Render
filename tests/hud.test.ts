@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { meterState } from '../src/engine/hitErrorMeter';
 import { formatMoves, parseMoves } from '../src/engine/hudPositions';
+import { cardState } from '../src/engine/videoOverlay';
 import { animationFrame } from '../src/engine/skin';
 
 const w = { h300: 50, h100: 100, h50: 150 };
@@ -40,5 +41,13 @@ describe('animaciones de skin', () => {
   it('los golpes se reproducen una vez a 60 fps', () => {
     expect(animationFrame('hit300', 50, 10, -1)).toBe(3);
     expect(animationFrame('hit300', 900, 10, -1)).toBe(9);
+  });
+});
+
+describe('tarjeta de intro', () => {
+  it('entra, se queda y baja al aparecer el primer objeto', () => {
+    expect(cardState(0, 3000, 0, 1).alpha).toBe(0);
+    expect(cardState(1000, 3000, 0, 1)).toEqual({ alpha: 1, y: 0 });
+    expect(cardState(3600, 3000, 0, 1)).toEqual({ alpha: 0, y: 160 });
   });
 });

@@ -1,3 +1,5 @@
+import { VideoOverlay, type MapInfo } from './videoOverlay';
+import { strainCurve } from './extras';
 import { applyMove, parseMoves, type HudElement, type HudMoves } from './hudPositions';
 import { HitErrorMeter, METER_HEIGHT, METER_SCALE, meterWidth } from './hitErrorMeter';
 import { bpmAt, COLOR_METER_WIDTH, drawColorMeter, drawPie, notesPerSecond, StatCounter, tapsPerSecond } from './droidHud';
@@ -982,6 +984,11 @@ export class PlayfieldRenderer {
   private hudEditing = false;
   private hudSelected: HudElement | null = null;
   private readonly hudOutline = new Graphics();
+  private readonly overlay = new VideoOverlay();
+  private starSeries: RollingSeries | null = null;
+  private finalStars: number | null = null;
+  private sliderBreaks: number[] = [];
+  private mapInfo: { map: Beatmap; value: MapInfo } | null = null;
   private readonly progressMeter = new Graphics();
   private readonly pie = new Graphics();
   private readonly npsCounter = new StatCounter('Notes/sec');
@@ -1042,6 +1049,7 @@ export class PlayfieldRenderer {
       hitCounter: [this.extraHud.counterView], keys: [this.extraHud.keysView], mods: [this.extraHud.modsView],
       aim: [this.extras.aimView], strain: [this.extras.strainView],
       board: [this.videoHud.boardView], dpp: [this.videoHud.dppView],
+      topBar: [this.overlay.top], bottomBar: [this.overlay.bottom], graph: [this.overlay.graph], presses: [this.overlay.presses],
     };
     this.hud.addChild(this.extras.view);
     for (const [id, children] of Object.entries(groups) as [HudElement, Container[]][]) {
@@ -1063,7 +1071,7 @@ export class PlayfieldRenderer {
     this.urText.visible = false;
     this.avgOffsetText.visible = false;
     this.dark.visible = false;
-    app.stage.addChild(this.bg, this.field, this.dark, this.skinOverlay, this.hud, this.cursorLayer, this.resultsScreen.view);
+    app.stage.addChild(this.bg, this.field, this.dark, this.skinOverlay, this.hud, this.cursorLayer, this.resultsScreen.view, this.overlay.screen);
   }
 
   /**
@@ -1205,7 +1213,7 @@ export class PlayfieldRenderer {
     } : null;
     const rivals = g.leaderboard || this.online ? this.online?.rivals ?? parseRivals(g.rivals) : null;
     const me = { name: this.online?.playerName ?? this.results?.player ?? 'Tú', avatar: this.online?.playerAvatar };
-    this.videoHud.update(t, live, rivals, me, g.showDpp);
+    this.videoHud.update(t, live, rivals, me, g.showDpp && !g.videoOverlay);
   }
 
   setResults(results: ResultsData | null): void {
@@ -1271,6 +1279,7 @@ export class PlayfieldRenderer {
   setScene(map: Beatmap, track: CursorTrack, fingers: FingerTrack | null = null, fx: ModEffects | null = null): void {
     this.clearViews();
     this.map = map;
+    this.mapInfo = null;
     this.track = track;
     this.fingers = fingers;
     this.applyFieldZoom();
@@ -1305,10 +1314,15 @@ export class PlayfieldRenderer {
   setPp(pp: PpTimeline | null): void {
     this.ppSeries = pp ? new RollingSeries(pp.samples.map((x) => ({ time: x.time, value: x.value })), 0) : null;
     const max = pp?.samples.filter((x) => x.max !== undefined) ?? [];
+    const stars = pp?.samples.filter((x) => x.stars !== undefined) ?? [];
+    this.starSeries = stars.length ? new RollingSeries(stars.map((x) => ({ time: x.time, value: x.stars! })), 0) : null;
+    this.finalStars = stars.length ? stars[stars.length - 1]!.stars! : null;
     this.maxPpSeries = max.length ? new RollingSeries(max.map((x) => ({ time: x.time, value: x.max! })), max[0]!.max!) : null;
   }
 
   setStats(tl: StatTimeline | null): void {
+    // Slider break: el combo vuelve a 0 sin sumar un miss.
+    this.sliderBreaks = tl ? tl.times.filter((_, i) => i > 0 && tl.snaps[i]!.combo === 0 && tl.snaps[i - 1]!.combo > 0 && tl.snaps[i]!.misses === tl.snaps[i - 1]!.misses) : [];
     this.stats = tl;
     this.scoreSeries = tl ? new RollingSeries(tl.times.map((time, i) => ({ time, value: tl.snaps[i]!.score })), 0) : null;
     this.accSeries = tl ? new RollingSeries(tl.times.map((time, i) => ({ time, value: tl.snaps[i]!.accuracy })), 1) : null;
@@ -1319,6 +1333,71 @@ export class PlayfieldRenderer {
     this.applyHudOptions(t);
     this.drawSection(t);
     this.arrangeHud();
+  }
+
+  /** El overlay del video sustituye a los contadores de la skin. */
+  private drawOverlay(t: number): void {
+    const g = this.gameplay;
+    const map = this.map;
+    if (!g.videoOverlay || !map?.hitObjects.length) { this.overlay.hide(); return; }
+    for (const view of [this.healthBar, this.comboFont.container, this.comboPopFont.container, this.comboText, this.comboDigits,
+      this.scoreFont.container, this.scoreText, this.accFont.container, this.accText, this.ppFont.container, this.ppText,
+      this.urText, this.avgOffsetText, this.progressMeter, this.pie]) view.visible = false;
+    // La barra de error sube para quedar entre las dos placas; el UR ya lo pone el panel.
+    this.hitErrorMeter.view.y -= 16;
+    const meter = this.hitErrorMeter.view;
+    meter.scale.set(Math.min(meter.scale.x, 234 / meterWidth(this.fx?.windows ?? { h300: 50, h100: 100, h50: 150 })));
+    const first = map.hitObjects[0]!.time;
+    const last = map.hitObjects[map.hitObjects.length - 1]!.endTime;
+    const rate = this.fx?.rate ?? 1;
+    const stats = this.stats;
+    const snap = stats ? statsAt(stats, t) : null;
+    const mods = this.results?.mods ?? [];
+    const silver = mods.some((m) => m === 'HD' || m === 'FL');
+    const info = this.describeMap(map);
+    const board = this.online;
+    const avatar = board?.playerAvatar ? this.videoHud.avatar(board.playerAvatar) : null;
+    const score = (time: number): number => this.scoreSeries?.at(time) ?? 0;
+    const timeline = g.sceneStyle === 'danser' ? this.timeline : null;
+    this.overlay.update(t, {
+      info, rate, first, last, appears: first - this.preempt,
+      resultsAt: timeline?.results?.at ?? null,
+      thumbnail: this.bg.visible ? this.bg.texture : null, avatar,
+      player: board?.playerName ?? this.results?.player ?? 'Autoplay',
+      rank: board ? 1 + board.rivals.filter((r) => r.score > score(t)).length : null,
+      score,
+      accuracy: (time) => (stats ? statsAt(stats, time).accuracy : 1),
+      combo: (time) => (stats ? statsAt(stats, time).combo : 0),
+      grade: (time) => (stats ? liveGrade(statsAt(stats, time), silver) : ''),
+      stars: this.starSeries ? (time) => this.starSeries!.at(time) : null,
+      bpm: bpmAt(map.timingPoints, t, rate),
+      pp: this.ppSeries ? (time) => this.ppSeries!.at(time) : null,
+      maxPp: this.maxPpSeries ? (time) => this.maxPpSeries!.at(time) : null,
+      maxCombo: snap?.maxCombo ?? 0,
+      hp: stats ? healthBarState(stats, t, rate, map.breaks).fill : 1,
+      counts: { sb: this.sliderBreaks.filter((time) => time <= t).length, miss: snap?.misses ?? 0, ok: snap?.n100 ?? 0, meh: snap?.n50 ?? 0, ur: snap?.unstableRate ?? 0 },
+      fingers: this.fingers,
+      show: { score: g.showScore, hp: g.showHPBar, combo: g.showComboCounter, pp: g.showPPCounter, ur: g.showUnstableRate, keys: g.showKeyOverlay, graph: g.showProgressBar },
+    }, timeline ? timeline.introAt - 500 : first - this.preempt - 2500 * rate);
+  }
+
+  private describeMap(map: Beatmap): MapInfo {
+    if (this.mapInfo?.map !== map) {
+      const fx = this.fx;
+      const rate = fx?.rate ?? 1;
+      const preempt = this.preempt / rate;
+      const hr = this.results?.mods.includes('HR') ?? false;
+      this.mapInfo = { map, value: {
+        title: map.title, artist: map.artist, version: map.version, mapper: map.creator,
+        ar: preempt > 1200 ? (1800 - preempt) / 120 : (1200 - preempt) / 150 + 5,
+        od: fx?.od ?? map.difficulty.od, hp: fx?.hp ?? map.difficulty.hp,
+        cs: hr ? Math.min(10, map.difficulty.cs * 1.3) : map.difficulty.cs,
+        preemptMs: preempt, hit300Ms: (fx?.windows.h300 ?? 50) / rate,
+        stars: null, bpm: bpmAt(map.timingPoints, map.hitObjects[0]!.time, rate),
+        curve: strainCurve(map.hitObjects, 60),
+      } };
+    }
+    return { ...this.mapInfo.value, stars: this.finalStars };
   }
 
   private arrangeHud(): void {
@@ -1390,8 +1469,9 @@ export class PlayfieldRenderer {
       counts: this.stats ? statsAt(this.stats, t) : null,
       fingers: this.fingers,
       mods: (this.results?.mods ?? []).filter((m) => m !== 'RV6'),
-      show: { hitCounter: g.showHitCounter, keys: g.showKeyOverlay, mods: g.showMods },
+      show: { hitCounter: g.showHitCounter, keys: g.showKeyOverlay && !g.videoOverlay, mods: g.showMods },
     });
+    this.drawOverlay(t);
   }
 
   private drawHudElements(t: number): void {
@@ -1484,7 +1564,7 @@ export class PlayfieldRenderer {
     // Ventanas del replay (OD y mods); UR en tiempo real, como danser.
     const w = this.fx?.windows ?? { h300: 50, h100: 100, h50: 150 };
     const timing = ev.slice(0, st.count).flatMap((e) => (e.errorMs === null || e.errorMs === undefined ? [] : [{ time: e.time, error: e.errorMs }]));
-    this.hitErrorMeter.update(timing, t, w, this.fx?.rate ?? 1, this.gameplay.showUnstableRate, this.hudEditing);
+    this.hitErrorMeter.update(timing, t, w, this.fx?.rate ?? 1, this.gameplay.showUnstableRate && !this.gameplay.videoOverlay, this.hudEditing);
     const origin = anchorFractions(meterLayout.origin);
     const at = hudAnchorPoint(meterLayout.anchor);
     this.hitErrorMeter.view.pivot.set(meterWidth(w) * origin.x, METER_HEIGHT * origin.y);

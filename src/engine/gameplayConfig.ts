@@ -132,6 +132,8 @@ export interface GameplayConfig {
   hideInGameUI: boolean;
   /** `removeSliderLock` (false). */
   removeSliderLock: boolean;
+  /** Overlay del video: tarjeta del mapa, barra superior, panel inferior y franja final. */
+  videoOverlay: boolean;
   /** Elementos del HUD movidos, en JSON (ver `hudPositions.ts`); '' = donde los pone la skin. */
   hudPositions: string;
   /** `spinnerstyle` de osu!droid: 1 moderno, 0 clásico. -1 = automático según la skin. */
@@ -223,6 +225,7 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   removeSliderLock: false,
   spinnerStyle: -1,
   hudPositions: '',
+  videoOverlay: false,
 });
 
 /** Devuelve los ajustes por defecto del cliente con las sobrescrituras indicadas (para pruebas o ajustes futuros). */
