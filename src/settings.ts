@@ -3,7 +3,7 @@ import { gameplayConfig, type GameplayConfig } from './engine/gameplayConfig';
 
 export const OPTION_KEYS = [
   'animationStyle', 'cursorStyle', 'sliderStyle', 'colorStyle', 'danserCursorSize', 'hitCircleScale', 'cursorTrailLength', 'cursorGlow',
-  'cursorRainbow', 'cursorHue', 'cursorExpand', 'cursorSmoothing', 'sceneStyle', 'danserDim', 'resultsTime', 'showResults', 'cursorTrailBlur', 'snakingInSliders', 'snakingOutSliders', 'followPoints', 'leaderboard', 'leaderboardMetric', 'strainGraph', 'aimError', 'ripples', 'beatPulse', 'logo', 'epilepsyWarning', 'leadInTime', 'leadInHold', 'rivals', 'backgroundVideo', 'sliderMerge', 'storyboard', 'burstEffects',
+  'cursorRainbow', 'cursorHue', 'cursorExpand', 'cursorSmoothing', 'sceneStyle', 'danserDim', 'resultsTime', 'showResults', 'fadeOutAtEnd', 'cursorTrailBlur', 'snakingInSliders', 'snakingOutSliders', 'followPoints', 'leaderboard', 'leaderboardMetric', 'strainGraph', 'aimError', 'ripples', 'beatPulse', 'logo', 'epilepsyWarning', 'leadInTime', 'leadInHold', 'rivals', 'backgroundVideo', 'sliderMerge', 'storyboard', 'burstEffects',
   'backgroundBrightness',
   'showScore', 'showHPBar', 'showComboCounter', 'showPPCounter', 'showHitErrorMeter', 'showUnstableRate', 'showProgressBar', 'drawComboNumbers', 'cursorTrail', 'cursorLongTrail', 'bgParallax', 'useSkinHitsounds', 'showMods', 'showHitCounter', 'showNps', 'showBpm', 'showTps', 'showColorMeter', 'showDpp', 'showKeyOverlay', 'skipIntro', 'cursorScale', 'introDim', 'breakDim', 'globalVolume', 'musicVolume', 'hitsoundVolume', 'useParticles', 'displayPlayfieldBorder', 'showSectionResult', 'spinnerStyle', 'fitFingers', 'hudPositions', 'videoOverlay',
 ] as const satisfies readonly (keyof GameplayConfig)[];
