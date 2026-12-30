@@ -2,6 +2,8 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  // Rutas relativas: así la web también funciona en GitHub Pages.
+  base: './',
   test: {
     // Reutiliza workers: reduce mucho el coste de arranque en suites con muchos archivos.
     fileParallelism: false,
