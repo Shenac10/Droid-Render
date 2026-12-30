@@ -30,6 +30,12 @@ const GRADE_COLORS: Record<string, number> = { X: 0xffd966, XH: 0xe8eef5, S: 0xf
 const text = (size: number, weight: '500' | '700', fill = 0xffffff): Text =>
   new Text({ text: '', style: { fontFamily: 'Nunito, sans-serif', fontSize: size, fontWeight: weight, fill }, resolution: 2 });
 
+/** Acorta con "..." hasta que quepa en `max` píxeles. */
+export function fitText(view: Text, value: string, max: number): void {
+  view.text = value;
+  for (let n = value.length - 1; n > 0 && view.width > max; n--) view.text = `${value.slice(0, n).trimEnd()}...`;
+}
+
 /** Texto por celdas: al cambiar una, la anterior sale hacia arriba y la nueva entra desde abajo. */
 export class RollingText extends Container {
   private readonly cells: [Text, Text][] = [];
@@ -86,6 +92,16 @@ class RowView extends Container {
   readonly acc = new RollingText(11, '500', 0xc8c8c8);
   readonly mods = new Container();
   private modsKey = '';
+  private nameKey = '';
+
+  /** El nombre ocupa solo el hueco que deja la columna de pp. */
+  setName(name: string, ppWidth: number): void {
+    const max = 194 - 68 - ppWidth - 6;
+    const key = `${name}|${Math.round(max)}`;
+    if (key === this.nameKey) return;
+    this.nameKey = key;
+    fitText(this.playerName, name, max);
+  }
 
   constructor() {
     super();
@@ -131,20 +147,20 @@ class RowView extends Container {
   }
 }
 
-/** Recorta la foto en círculo. */
+/** Recorta la foto en cuadrado con esquinas redondeadas. */
 function roundTexture(image: ImageBitmap): Texture {
   const size = 128;
   const canvas = new OffscreenCanvas(size, size);
   const g = canvas.getContext('2d')!;
   g.beginPath();
-  g.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+  g.roundRect(0, 0, size, size, size * 0.22);
   g.clip();
   const side = Math.min(image.width, image.height);
   g.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, size, size);
   return Texture.from(canvas.transferToImageBitmap());
 }
 
-/** Para quien no tiene foto: círculo con su inicial. */
+/** Para quien no tiene foto: cuadro redondeado con su inicial. */
 export class Placeholder extends Container {
   private readonly disc = new Graphics();
   private readonly initial: Text;
@@ -153,17 +169,22 @@ export class Placeholder extends Container {
     this.initial = text(size * 0.55, '700');
     this.initial.anchor.set(0.5);
     this.initial.position.set(size / 2, size / 2);
-    this.disc.circle(size / 2, size / 2, size / 2).fill({ color: 0x4a4a55 });
+    this.disc.roundRect(0, 0, size, size, size * 0.22).fill({ color: 0x4a4a55 });
     this.addChild(this.disc, this.initial);
   }
   set(name: string): void { this.initial.text = name.slice(0, 1).toUpperCase(); }
 }
 
 async function fetchImage(url: string): Promise<ImageBitmap | null> {
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8_000) });
-    return res.ok ? await createImageBitmap(await res.blob()) : null;
-  } catch { return null; }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(8_000) });
+      if (res.ok) return await createImageBitmap(await res.blob());
+      if (res.status !== 429 && res.status < 500) return null;
+    } catch { /* se reintenta */ }
+    await new Promise((done) => setTimeout(done, 500 * (attempt + 1)));
+  }
+  return null;
 }
 
 export class VideoHud {
@@ -198,7 +219,7 @@ export class VideoHud {
         if (image) this.avatars.set(url, roundTexture(image));
       }
     };
-    await Promise.all(Array.from({ length: 6 }, worker));
+    await Promise.all(Array.from({ length: 3 }, worker));
     const country = board.profile?.country;
     if (country && !this.flags.has(country)) {
       const image = await fetchImage(`https://flagcdn.com/w80/${country.toLowerCase()}.png`);
@@ -260,7 +281,6 @@ export class VideoHud {
       row.bg.roundRect(7, -11, 4, 22, 2).fill({ color: 0xffffff });
     }
     row.rank.text = String(rank);
-    row.playerName.text = (rival?.name ?? me.name).slice(0, 14);
     const url = rival ? rival.avatar : me.avatar;
     const texture = this.avatar(url);
     row.placeholder.visible = !texture;
@@ -277,18 +297,20 @@ export class VideoHud {
     if (rival) {
       row.score.fixed(shortScore(rival.score));
       row.combo.fixed(rival.combo === undefined ? '' : `${rival.combo}x`);
-      row.pp.fixed(rival.pp === undefined ? '' : `${Math.round(rival.pp)}pp`, 1);
+      row.setName(rival.name, row.pp.fixed(rival.pp === undefined ? '' : `${Math.round(rival.pp)}pp`, 1));
       row.acc.fixed(rival.accuracy === undefined ? '' : `${rival.accuracy.toFixed(2)}%`, 1);
       return;
     }
-    const roll = (view: RollingText, value: (time: number) => number, format: (v: number) => string, align: 0 | 1 = 0): void => {
+    const roll = (view: RollingText, value: (time: number) => number, format: (v: number) => string, align: 0 | 1 = 0): number => {
       const tr = transition((time) => format(value(time)), t);
-      view.set(tr.value, tr.prev, tr.p, value(t) < value(t - ROLL_MS), align);
+      return view.set(tr.value, tr.prev, tr.p, value(t) < value(t - ROLL_MS), align);
     };
     roll(row.score, live.score, shortScore);
     roll(row.combo, live.combo, (v) => `${v}x`);
-    if (live.pp) roll(row.pp, live.pp, (v) => `${Math.round(v)}pp`, 1);
+    let ppWidth = 0;
+    if (live.pp) ppWidth = roll(row.pp, live.pp, (v) => `${Math.round(v)}pp`, 1);
     else row.pp.fixed('', 1);
+    row.setName(me.name, ppWidth);
     roll(row.acc, live.accuracy, (v) => `${(v * 100).toFixed(2)}%`, 1);
   }
 

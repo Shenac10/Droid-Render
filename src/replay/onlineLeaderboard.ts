@@ -39,8 +39,12 @@ function parseRow(p: Record<string, unknown> | null): BoardRow[] {
   const combo = num(p.MapCombo) ?? num(p.combo);
   const grade = str(p.MapRank) ?? str(p.rank);
   const mods = p.Mods ?? p.mods;
-  const uid = num(p.UserId) ?? num(p.Uid) ?? num(p.uid);
-  const avatar = str(p.AvatarUrl) ?? (uid ? avatarUrl(uid) : undefined);
+  // La API no está documentada: se aceptan las variantes del nombre de cada campo.
+  const lower = new Map(Object.entries(p).map(([k, v]) => [k.toLowerCase(), v]));
+  const pick = (...keys: string[]): unknown => keys.map((k) => lower.get(k)).find((v) => v !== undefined && v !== null);
+  const uid = Number(pick('userid', 'uid', 'playerid', 'user_id')) || undefined;
+  const given = str(pick('avatarurl', 'avatar'));
+  const avatar = given && /^https?:/.test(given) ? given.replace(/^http:/, 'https:') : uid ? avatarUrl(uid) : undefined;
   if (pp !== undefined) row.pp = pp;
   if (acc !== undefined) row.accuracy = acc <= 1 ? acc * 100 : acc;
   if (combo !== undefined) row.combo = combo;
@@ -85,10 +89,15 @@ export function parseProfile(data: unknown): PlayerProfile | null {
 }
 
 async function getJson(url: string, fetcher: typeof fetch): Promise<unknown> {
-  try {
-    const res = await fetcher(url, { signal: AbortSignal.timeout(8_000) });
-    return res.ok ? await res.json() : null;
-  } catch { return null; }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetcher(url, { signal: AbortSignal.timeout(8_000) });
+      if (res.ok) return await res.json();
+      if (res.status !== 429 && res.status < 500) return null;
+    } catch { /* se reintenta */ }
+    await new Promise((done) => setTimeout(done, 500 * (attempt + 1)));
+  }
+  return null;
 }
 
 async function loadProfile(name: string, fetcher: typeof fetch): Promise<PlayerProfile | null> {
@@ -97,16 +106,35 @@ async function loadProfile(name: string, fetcher: typeof fetch): Promise<PlayerP
   return parseProfile(await getJson(`${PROFILE_API}/profile-uid/${first.uid}`, fetcher)) ?? first;
 }
 
-/** El respaldo (odp) no trae UserId: se busca por nombre para que todos tengan foto. */
-async function fillAvatars(rows: BoardRow[], fetcher: typeof fetch): Promise<void> {
-  const queue = rows.filter((r) => !r.avatar);
+const setUid = (row: BoardRow, uid: number): void => {
+  row.uid = uid;
+  row.avatar ??= avatarUrl(uid);
+};
+
+/**
+ * Completa el id (y con él la foto) de los rivales que no lo traen: primero con la búsqueda de scores del mapa,
+ * que devuelve muchos de una vez, y lo que falte, perfil por perfil.
+ */
+export async function fillAvatars(rows: BoardRow[], hash: string, fetcher: typeof fetch): Promise<void> {
+  const missing = new Map(rows.filter((r) => !r.avatar).map((r) => [r.name.trim().toLowerCase(), r]));
+  for (let page = 0; page < 10 && missing.size; page++) {
+    const list = await getJson(`${PROFILE_API}/score-search?hash=${encodeURIComponent(hash)}&order=pp&page=${page}`, fetcher);
+    if (!Array.isArray(list) || !list.length) break;
+    for (const score of list as { uid?: unknown; username?: unknown }[]) {
+      const name = str(score.username)?.trim().toLowerCase();
+      const row = name === undefined ? undefined : missing.get(name);
+      const uid = num(score.uid);
+      if (row && uid) { setUid(row, uid); missing.delete(name!); }
+    }
+  }
+  const queue = [...missing.values()];
   const worker = async (): Promise<void> => {
     for (let row = queue.shift(); row; row = queue.shift()) {
       const found = parseProfile(await getJson(`${PROFILE_API}/profile-username/${encodeURIComponent(row.name)}`, fetcher));
-      if (found) { row.uid = found.uid; row.avatar = avatarUrl(found.uid); }
+      if (found) setUid(row, found.uid);
     }
   };
-  await Promise.all(Array.from({ length: 6 }, worker));
+  await Promise.all(Array.from({ length: 3 }, worker));
 }
 
 async function loadRows(replay: Pick<OdrReplay, 'beatmapMD5' | 'playerName'>, fetcher: typeof fetch): Promise<OnlineResult> {
@@ -128,7 +156,7 @@ async function loadRows(replay: Pick<OdrReplay, 'beatmapMD5' | 'playerName'>, fe
 
 export async function loadOnlineBoard(replay: Pick<OdrReplay, 'beatmapMD5' | 'playerName'>, fetcher: typeof fetch = fetch): Promise<OnlineResult> {
   const [result, profile] = await Promise.all([loadRows(replay, fetcher), loadProfile(replay.playerName, fetcher)]);
-  if (result.board) await fillAvatars(result.board.rivals, fetcher);
+  if (result.board) await fillAvatars(result.board.rivals, replay.beatmapMD5, fetcher);
   if (!profile) return { ...result, note: `${result.note} · ranking del jugador no disponible` };
   const board: OnlineBoard = result.board ?? { playerName: replay.playerName, rivals: [] };
   board.profile = profile;

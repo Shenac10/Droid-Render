@@ -59,3 +59,9 @@ export function applyMove(group: Container, move: HudMove | undefined): void {
   group.pivot.set(px, py);
   group.position.set(px + move.x, py + move.y);
 }
+
+/** Cuánto hay que correr un rectángulo para que quepa en el lienzo (si no cabe, se pega arriba a la izquierda). */
+export function keepInside(b: { x: number; y: number; width: number; height: number }, w = 1280, h = 720): { x: number; y: number } {
+  const axis = (min: number, size: number, screen: number): number => (min < 0 || size > screen ? -min : min + size > screen ? screen - min - size : 0);
+  return { x: axis(b.x, b.width, w), y: axis(b.y, b.height, h) };
+}
