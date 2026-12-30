@@ -1,5 +1,5 @@
 /** Extras opcionales en coordenadas de pantalla (1280×720). Se redibujan a partir del tiempo. */
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text } from 'pixi.js';
 import type { Beatmap } from '../beatmap/types';
 import type { JudgmentEvent } from '../replay/judgments';
 import type { GameplayConfig } from './gameplayConfig';
@@ -61,13 +61,24 @@ export class Extras {
   private readonly g = new Graphics();
   readonly aimView = new Graphics();
   readonly strainView = new Graphics();
+  private readonly skillLegend = new Container();
   private curve: { map: Beatmap; values: [number[], number[], number[]] } | null = null;
-  constructor() { this.view.addChild(this.g); }
+  constructor() {
+    this.view.addChild(this.g);
+    const labels = [{ text: 'SPEED', color: 0x66ccff }, { text: 'AIM', color: 0x70e0a0 }, { text: 'READING', color: 0xf0b45b }];
+    labels.forEach((item, i) => {
+      const label = new Text({ text: item.text, style: { fontFamily: 'Arial', fontSize: 10, fontWeight: 'bold', fill: item.color } });
+      label.position.set(340 + i * 78, 612);
+      this.skillLegend.addChild(label);
+    });
+    this.view.addChild(this.skillLegend);
+  }
 
   render(t: number, cfg: GameplayConfig, s: ExtrasState | null): void {
     const g = this.g.clear();
     this.aimView.clear();
     this.strainView.clear();
+    this.skillLegend.visible = !!cfg.strainGraph;
     if (s && s.map.hitObjects.length) this.draw(t, cfg, s, g);
   }
 
