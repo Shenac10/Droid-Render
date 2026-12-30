@@ -97,6 +97,8 @@ export interface GameplayConfig {
   followPoints: boolean;
   /** Extras opcionales, desactivados por defecto. */
   leaderboard: boolean;
+  /** Métrica usada para ordenar la tabla del mapa. */
+  leaderboardMetric: 'score' | 'dpp';
   strainGraph: boolean;
   aimError: boolean;
   ripples: boolean;
@@ -194,6 +196,7 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   showSectionResult: true,
   followPoints: true,
   leaderboard: false,
+  leaderboardMetric: 'score',
   strainGraph: false,
   aimError: false,
   ripples: false,
