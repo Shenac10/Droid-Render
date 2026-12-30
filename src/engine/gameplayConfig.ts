@@ -61,6 +61,8 @@ export interface GameplayConfig {
   resultsTime: number;
   /** Muestra la pantalla de resultados al final del vídeo. */
   showResults: boolean;
+  /** Mantiene fondo, HUD y cursor visibles al terminar la play. */
+  fadeOutAtEnd: boolean;
   /** Motion blur ligero en la estela corta del cursor (las largas no lo necesitan). */
   cursorTrailBlur: boolean;
   /** Opciones de vídeo con los nombres de o!rdr cuando existen. */
@@ -167,6 +169,7 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   cursorSmoothing: true,
   resultsTime: 5,
   showResults: true,
+  fadeOutAtEnd: true,
   cursorTrailBlur: false,
   showScore: true,
   showHPBar: true,
