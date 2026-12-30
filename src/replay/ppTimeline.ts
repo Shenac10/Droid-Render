@@ -11,6 +11,7 @@
  */
 import { Accuracy, BeatmapDecoder, ModUtil } from '@rian8337/osu-base';
 import { DroidDifficultyCalculator, DroidPerformanceCalculator } from '@rian8337/osu-difficulty-calculator';
+import { buildStrain, type StrainGraph } from './strain';
 import type { Mod } from './odr';
 import type { StatSnapshot } from './statistic';
 import type { StatTimeline } from './gameplayStats';
@@ -26,6 +27,7 @@ export interface PpSample {
 }
 
 export interface PpTimeline {
+  strain?: StrainGraph | null;
   samples: PpSample[];
   /** dpp tras el último objeto. */
   final: number;
@@ -56,6 +58,7 @@ export function buildPpTimeline(osuText: string, mods: Mod[], tl: StatTimeline):
     const beatmap = new BeatmapDecoder().decode(osuText).result;
     const modMap = ModUtil.deserializeMods(mods as Parameters<typeof ModUtil.deserializeMods>[0]);
     const timed = new DroidDifficultyCalculator().calculateTimed(beatmap, modMap);
+    const strain = buildStrain(beatmap, modMap);
     const samples: PpSample[] = [];
     for (const s of tl.ppSamples) {
       const t = timed[s.objectIndex];
@@ -79,7 +82,7 @@ export function buildPpTimeline(osuText: string, mods: Mod[], tl: StatTimeline):
     }
     // Un .osu sin objetos que casen con el replay no produce muestras: se informa como fallo.
     if (samples.length === 0 && tl.ppSamples.length > 0) return null;
-    return { samples, final: samples.length ? samples[samples.length - 1]!.value : 0 };
+    return { strain, samples, final: samples.length ? samples[samples.length - 1]!.value : 0 };
   } catch {
     return null;
   }
