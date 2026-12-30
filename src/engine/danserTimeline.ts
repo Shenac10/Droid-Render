@@ -101,7 +101,7 @@ function glide(t: number, initial: number, steps: Step[]): number {
 }
 
 /** Brillo del fondo (1 − dim). `dim` es el atenuado durante el juego (danser: 0,95). */
-export function backgroundAlpha(tl: Timeline, t: number, dim: number, introDim = 0, breakDim = BREAK_DIM): number {
+export function backgroundAlpha(tl: Timeline, t: number, dim: number, introDim = 0, breakDim = BREAK_DIM, fadeOutAtEnd = true): number {
   const normal = 1 - dim;
   return glide(t, 0, [
     { start: tl.introAt - 500, end: tl.introAt, to: 1 - introDim },
@@ -110,7 +110,7 @@ export function backgroundAlpha(tl: Timeline, t: number, dim: number, introDim =
       { start: b.start, end: b.start + 1000 * tl.speed, to: 1 - breakDim },
       { start: b.end, end: b.end + 1000 * tl.speed, to: normal },
     ]),
-    { start: tl.beatmapEnd, end: tl.fadeEnd, to: 0 },
+    ...(fadeOutAtEnd ? [{ start: tl.beatmapEnd, end: tl.fadeEnd, to: 0 }] : []),
   ]);
 }
 
@@ -138,14 +138,14 @@ export function gameAlpha(tl: Timeline, t: number): number {
   return glide(t, 0, [{ start: tl.beatmapStart, end: tl.beatmapStart + 1000, to: 1 }]);
 }
 
-export function hudAlpha(tl: Timeline, t: number): number {
-  return glide(t, 0, [{ start: tl.introAt - 500, end: tl.introAt, to: 1 }, { start: tl.beatmapEnd, end: tl.fadeEnd, to: 0 }]);
+export function hudAlpha(tl: Timeline, t: number, fadeOutAtEnd = true): number {
+  return glide(t, 0, [{ start: tl.introAt - 500, end: tl.introAt, to: 1 }, ...(fadeOutAtEnd ? [{ start: tl.beatmapEnd, end: tl.fadeEnd, to: 0 }] : [])]);
 }
 
-export function cursorAlpha(tl: Timeline, t: number): number {
+export function cursorAlpha(tl: Timeline, t: number, fadeOutAtEnd = true): number {
   return glide(t, 0, [
     { start: tl.introAt - 750, end: tl.introAt - 250, to: 1 },
-    { start: tl.beatmapEnd, end: tl.fadeEnd, to: 0 },
+    ...(fadeOutAtEnd ? [{ start: tl.beatmapEnd, end: tl.fadeEnd, to: 0 }] : []),
   ]);
 }
 

@@ -61,6 +61,7 @@
             <label>Spinner <select data-option="spinnerStyle"><option value="-1">Automático (según skin)</option><option value="1">Moderno (osu!droid)</option><option value="0">Clásico (osu!droid)</option></select></label>
             <label>Cursor <select data-option="cursorStyle"><option value="danser">danser</option><option value="skin">Mi skin (como danser)</option><option value="droid">osu!droid (skin con difuminado)</option></select></label>
             <label>Tamaño (cursor danser y droid) <input type="range" data-option="danserCursorSize" min="4" max="30" step="1" /></label>
+            <label>Tamaño de círculos <input type="range" data-option="hitCircleScale" min="0.6" max="1.2" step="0.05" /></label>
             <label>Estela (cursor danser y droid) <input type="range" data-option="cursorTrailLength" min="0.25" max="3" step="0.25" /></label>
             <label><input type="checkbox" data-option="cursorGlow" /> Brillo de la estela</label>
             <label><input type="checkbox" data-option="cursorRainbow" /> Cursor arcoíris</label>
@@ -69,6 +70,7 @@
             <label>Escena <select data-option="sceneStyle"><option value="danser">danser</option><option value="droid">osu!droid</option></select></label>
             <label>Atenuado durante el juego (danser) <input type="range" data-option="danserDim" min="0" max="1" step="0.05" /></label>
             <label><input type="checkbox" data-option="showResults" /> Resultados al final (escena danser)</label>
+            <label><input type="checkbox" data-option="fadeOutAtEnd" /> Atenuado / fundido al final</label>
             <label>Duración de resultados <select data-option="resultsTime"><option value="5">5 s</option><option value="10">10 s</option></select></label>
             <label><input type="checkbox" data-option="cursorTrailBlur" /> Desenfoque en estela corta (no está en danser)</label>
             <label><input type="checkbox" data-option="cursorSmoothing" /> Suavizado del cursor danser y droid (curvas)</label>
@@ -79,7 +81,8 @@
             <label><input type="checkbox" data-option="sliderMerge" /> Slider merge</label>
             <label><input type="checkbox" data-option="storyboard" /> Storyboard (vuelve a cargar el mapa)</label>
             <label><input type="checkbox" data-option="leaderboard" /> Marcador lateral</label>
-            <label><input type="checkbox" data-option="strainGraph" /> Gráfica de strain (aprox.)</label>
+            <label>Orden del marcador <select data-option="leaderboardMetric"><option value="score">Score</option><option value="dpp">DPP</option></select></label>
+            <label><input type="checkbox" data-option="strainGraph" /> Gráfica Speed / Aim / Reading (aprox.)</label>
             <label><input type="checkbox" data-option="aimError" /> Aim error</label>
             <label><input type="checkbox" data-option="ripples" /> Ripples</label>
             <label><input type="checkbox" data-option="beatPulse" /> Latido al ritmo</label>

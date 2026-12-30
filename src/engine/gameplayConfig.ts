@@ -44,6 +44,8 @@ export interface GameplayConfig {
   sliderStyle: 'danser' | 'skin' | 'video';
   colorStyle: 'rainbow' | 'skin';
   danserCursorSize: number;
+  /** Escala visual de los círculos y sliders del campo. */
+  hitCircleScale: number;
   cursorTrailLength: number;
   cursorGlow: boolean;
   cursorRainbow: boolean;
@@ -59,6 +61,8 @@ export interface GameplayConfig {
   resultsTime: number;
   /** Muestra la pantalla de resultados al final del vídeo. */
   showResults: boolean;
+  /** Mantiene fondo, HUD y cursor visibles al terminar la play. */
+  fadeOutAtEnd: boolean;
   /** Motion blur ligero en la estela corta del cursor (las largas no lo necesitan). */
   cursorTrailBlur: boolean;
   /** Opciones de vídeo con los nombres de o!rdr cuando existen. */
@@ -97,6 +101,8 @@ export interface GameplayConfig {
   followPoints: boolean;
   /** Extras opcionales, desactivados por defecto. */
   leaderboard: boolean;
+  /** Métrica usada para ordenar la tabla del mapa. */
+  leaderboardMetric: 'score' | 'dpp';
   strainGraph: boolean;
   aimError: boolean;
   ripples: boolean;
@@ -152,6 +158,7 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   sliderStyle: 'skin',
   colorStyle: 'skin',
   danserCursorSize: 12,
+  hitCircleScale: 0.9,
   cursorTrailLength: 1,
   cursorGlow: true,
   cursorRainbow: false,
@@ -162,6 +169,7 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   cursorSmoothing: true,
   resultsTime: 5,
   showResults: true,
+  fadeOutAtEnd: true,
   cursorTrailBlur: false,
   showScore: true,
   showHPBar: true,
@@ -194,6 +202,7 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   showSectionResult: true,
   followPoints: true,
   leaderboard: false,
+  leaderboardMetric: 'score',
   strainGraph: false,
   aimError: false,
   ripples: false,

@@ -2,8 +2,8 @@
 import { gameplayConfig, type GameplayConfig } from './engine/gameplayConfig';
 
 export const OPTION_KEYS = [
-  'animationStyle', 'cursorStyle', 'sliderStyle', 'colorStyle', 'danserCursorSize', 'cursorTrailLength', 'cursorGlow',
-  'cursorRainbow', 'cursorHue', 'cursorExpand', 'cursorSmoothing', 'sceneStyle', 'danserDim', 'resultsTime', 'showResults', 'cursorTrailBlur', 'snakingInSliders', 'snakingOutSliders', 'followPoints', 'leaderboard', 'strainGraph', 'aimError', 'ripples', 'beatPulse', 'logo', 'epilepsyWarning', 'leadInTime', 'leadInHold', 'rivals', 'backgroundVideo', 'sliderMerge', 'storyboard', 'burstEffects',
+  'animationStyle', 'cursorStyle', 'sliderStyle', 'colorStyle', 'danserCursorSize', 'hitCircleScale', 'cursorTrailLength', 'cursorGlow',
+  'cursorRainbow', 'cursorHue', 'cursorExpand', 'cursorSmoothing', 'sceneStyle', 'danserDim', 'resultsTime', 'showResults', 'fadeOutAtEnd', 'cursorTrailBlur', 'snakingInSliders', 'snakingOutSliders', 'followPoints', 'leaderboard', 'leaderboardMetric', 'strainGraph', 'aimError', 'ripples', 'beatPulse', 'logo', 'epilepsyWarning', 'leadInTime', 'leadInHold', 'rivals', 'backgroundVideo', 'sliderMerge', 'storyboard', 'burstEffects',
   'backgroundBrightness',
   'showScore', 'showHPBar', 'showComboCounter', 'showPPCounter', 'showHitErrorMeter', 'showUnstableRate', 'showProgressBar', 'drawComboNumbers', 'cursorTrail', 'cursorLongTrail', 'bgParallax', 'useSkinHitsounds', 'showMods', 'showHitCounter', 'showNps', 'showBpm', 'showTps', 'showColorMeter', 'showDpp', 'showKeyOverlay', 'skipIntro', 'cursorScale', 'introDim', 'breakDim', 'globalVolume', 'musicVolume', 'hitsoundVolume', 'useParticles', 'displayPlayfieldBorder', 'showSectionResult', 'spinnerStyle', 'fitFingers', 'hudPositions', 'videoOverlay',
 ] as const satisfies readonly (keyof GameplayConfig)[];
@@ -12,7 +12,7 @@ export type RenderOptions = Partial<Pick<GameplayConfig, (typeof OPTION_KEYS)[nu
 export const PRESETS: Record<'skin' | 'danser' | 'droid' | 'video', RenderOptions> = {
   skin: {}, // predeterminado: tu skin intacta, con animaciones y cursor de danser
   danser: { sliderStyle: 'danser', colorStyle: 'rainbow' },
-  video: { sliderStyle: 'video', leaderboard: true, showDpp: true, videoOverlay: true, showMods: true, logo: false, epilepsyWarning: false, showResults: false },
+  video: { sliderStyle: 'video', cursorStyle: 'droid', leaderboard: true, leaderboardMetric: 'dpp', showDpp: true, videoOverlay: true, showMods: true, logo: false, epilepsyWarning: false, showResults: false },
   droid: { sceneStyle: 'droid', animationStyle: 'droid', cursorStyle: 'droid', followPoints: false },
 };
 
@@ -20,7 +20,7 @@ const STORAGE_KEY = 'droidrender:options';
 
 /** Límites de las opciones numéricas (las del worker llegan desde la base de datos). */
 const RANGES: Partial<Record<keyof GameplayConfig, readonly [number, number]>> = {
-  danserCursorSize: [4, 30], cursorTrailLength: [0.25, 3], cursorHue: [0, 360], danserDim: [0, 1], resultsTime: [0, 60],
+  danserCursorSize: [4, 30], hitCircleScale: [0.6, 1.2], cursorTrailLength: [0.25, 3], cursorHue: [0, 360], danserDim: [0, 1], resultsTime: [0, 60],
   backgroundBrightness: [0, 1], cursorScale: [0.5, 2], introDim: [0, 1], breakDim: [0, 1], leadInTime: [0, 10], leadInHold: [0, 10],
   spinnerStyle: [-1, 1], globalVolume: [0, 100], musicVolume: [0, 100], hitsoundVolume: [0, 100],
 };
