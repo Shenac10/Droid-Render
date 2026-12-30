@@ -14,7 +14,9 @@ export interface ExtraHudState {
 }
 
 export class ExtraHud {
-  readonly view = new Container();
+  readonly counterView = new Container();
+  readonly keysView = new Container();
+  readonly modsView = new Container();
   private readonly counter = [label(30, 0x88e070), label(30, 0xf0c040), label(30, 0xff5a5a)];
   private readonly boxes = new Graphics();
   private readonly keys = [label(20), label(20), label(20), label(20)];
@@ -25,7 +27,9 @@ export class ExtraHud {
     for (const key of this.keys) key.anchor.set(0.5);
     this.mods.anchor.set(1, 0);
     this.mods.position.set(1268, 130);
-    this.view.addChild(...this.counter, this.boxes, ...this.keys, this.mods);
+    this.counterView.addChild(...this.counter);
+    this.keysView.addChild(this.boxes, ...this.keys);
+    this.modsView.addChild(this.mods);
   }
 
   update(s: ExtraHudState): void {

@@ -1,6 +1,6 @@
 {
   "name": "droidrender",
-  "version": "0.45.0",
+  "version": "0.48.0",
   "private": true,
   "type": "module",
   "description": "Renderizador web de replays de osu!droid al estilo danser",
@@ -12,6 +12,7 @@
     "setup:browser": "playwright-core install chromium"
   },
   "dependencies": {
+    "@fontsource/nunito": "^6.0.1",
     "@rian8337/osu-base": "^4.0.0-beta.106",
     "@rian8337/osu-difficulty-calculator": "^4.0.0-beta.106",
     "fflate": "^0.8.4",

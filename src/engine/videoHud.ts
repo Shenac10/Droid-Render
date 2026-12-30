@@ -1,0 +1,247 @@
+/**
+ * Marcador lateral y contador de dpp como la grabación de referencia (762×428 llevada a 1280×720).
+ * Todo se calcula a partir del tiempo, así que la vista previa y el video coinciden.
+ */
+import '@fontsource/nunito/500.css';
+import '@fontsource/nunito/700.css';
+import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
+import type { BoardRow, OnlineBoard } from '../replay/onlineLeaderboard';
+import { ease, ROLL_MS, shortScore, transition } from './rollingDigits';
+
+export interface Live {
+  score: (t: number) => number;
+  pp: ((t: number) => number) | null;
+  maxPp: ((t: number) => number) | null;
+  combo: (t: number) => number;
+  accuracy: (t: number) => number;
+  grade: (t: number) => string;
+  mods: readonly string[];
+}
+
+const ROWS = 8;
+const TOP = 102;
+const PITCH = 43.7;
+const LEFT = 1036;
+const WIDTH = 200;
+const SWAP_MS = 170;
+const GRADE_COLORS: Record<string, number> = { X: 0xffd966, XH: 0xe8eef5, S: 0xffd966, SH: 0xe8eef5, A: 0x7be08a, B: 0x6fb7ff, C: 0xc58bff, D: 0xff6b6b };
+
+const text = (size: number, weight: '500' | '700', fill = 0xffffff): Text =>
+  new Text({ text: '', style: { fontFamily: 'Nunito, sans-serif', fontSize: size, fontWeight: weight, fill }, resolution: 2 });
+
+/** Texto por celdas: al cambiar una, la anterior sale hacia arriba y la nueva entra desde abajo. */
+export class RollingText extends Container {
+  private readonly cells: [Text, Text][] = [];
+  constructor(private readonly size: number, private readonly weight: '500' | '700', private readonly fill = 0xffffff) { super(); }
+
+  /** Devuelve el ancho. `align` 1 ancla por la derecha en x = 0. */
+  set(value: string, prev: string, p: number, down: boolean, align: 0 | 1 = 0): number {
+    const old = prev.padStart(value.length).slice(-value.length);
+    const dir = down ? -1 : 1;
+    const e = ease(p);
+    let x = 0;
+    for (let i = 0; i < value.length; i++) {
+      let cell = this.cells[i];
+      if (!cell) {
+        cell = [text(this.size, this.weight, this.fill), text(this.size, this.weight, this.fill)];
+        this.cells.push(cell);
+        this.addChild(...cell);
+      }
+      const [now, before] = cell;
+      const ch = value[i]!;
+      const rolling = p < 1 && old[i] !== ch;
+      now.visible = true;
+      now.text = ch;
+      now.position.set(x, rolling ? dir * (1 - e) * this.size * 0.6 : 0);
+      now.alpha = rolling ? e : 1;
+      before.visible = rolling;
+      if (rolling) {
+        before.text = old[i]!;
+        before.position.set(x, -dir * e * this.size * 0.6);
+        before.alpha = 1 - e;
+      }
+      x += now.width;
+    }
+    for (let i = value.length; i < this.cells.length; i++) for (const t of this.cells[i]!) t.visible = false;
+    for (const [a, b] of this.cells) { a.pivot.x = align * x; b.pivot.x = align * x; }
+    return x;
+  }
+
+  fixed(value: string, align: 0 | 1 = 0): number {
+    return this.set(value, value, 1, false, align);
+  }
+}
+
+class RowView extends Container {
+  readonly bg = new Graphics();
+  readonly rank = text(13, '500');
+  readonly avatar = new Sprite(Texture.EMPTY);
+  readonly gradeText = text(15, '700');
+  readonly playerName = text(12.5, '700');
+  readonly score = new RollingText(11, '500', 0xc8c8c8);
+  readonly combo = new RollingText(11, '500', 0xc8c8c8);
+  readonly pp = new RollingText(14, '700');
+  readonly acc = new RollingText(11, '500', 0xc8c8c8);
+  readonly mods = new Container();
+  private modsKey = '';
+
+  constructor() {
+    super();
+    this.rank.anchor.set(0.5);
+    this.rank.position.set(19, 0);
+    this.avatar.position.set(32, -13);
+    this.gradeText.anchor.set(0.5);
+    this.gradeText.position.set(55, 7);
+    this.playerName.position.set(68, -19);
+    this.score.position.set(68, 1);
+    this.combo.position.set(111, 1);
+    this.pp.position.set(194, -19);
+    this.acc.position.set(194, 1);
+    this.mods.position.set(207, -9);
+    this.addChild(this.bg, this.rank, this.avatar, this.gradeText, this.playerName, this.score, this.combo, this.pp, this.acc, this.mods);
+  }
+
+  setMods(mods: readonly string[]): void {
+    const list = mods.filter((m) => m !== 'RV6').slice(0, 2);
+    if (list.join() === this.modsKey) return;
+    this.modsKey = list.join();
+    for (const child of this.mods.removeChildren()) child.destroy({ children: true });
+    list.forEach((m, i) => {
+      const box = new Graphics().roundRect(i * 17, 0, 16, 18, 4).fill({ color: 0xe58a86 });
+      const label = text(8, '700', 0x3a1210);
+      label.text = m;
+      label.anchor.set(0.5);
+      label.position.set(i * 17 + 8, 9);
+      this.mods.addChild(box, label);
+    });
+  }
+}
+
+export class VideoHud {
+  readonly boardView = new Container();
+  readonly dppView = new Container();
+  private readonly list = new Container();
+  private readonly rows: RowView[] = [];
+  private readonly box = new Graphics();
+  private readonly dpp = new RollingText(21, '500');
+  private readonly slash = new RollingText(21, '500');
+  private readonly maxDpp = new RollingText(21, '500');
+  private readonly avatars = new Map<string, Texture>();
+
+  constructor() {
+    this.boardView.addChild(this.list);
+    this.dppView.addChild(this.box, this.dpp, this.slash, this.maxDpp);
+  }
+
+  avatar(url: string): Texture | null { return this.avatars.get(url) ?? null; }
+
+  /** Descarga los avatares; los que fallen se quedan como un cuadro gris. */
+  async loadAvatars(board: OnlineBoard | null): Promise<void> {
+    const urls = [board?.playerAvatar, ...(board?.rivals.map((r) => r.avatar) ?? [])].filter((u): u is string => !!u && !this.avatars.has(u));
+    await Promise.all(urls.map(async (url) => {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+        if (res.ok) this.avatars.set(url, Texture.from(await createImageBitmap(await res.blob())));
+      } catch { /* sin avatar */ }
+    }));
+  }
+
+  /** `rivals` null = sin marcador; `live.pp`/`live.maxPp` null = sin dpp. */
+  update(t: number, live: Live | null, rivals: readonly BoardRow[] | null, me: { name: string; avatar?: string | undefined }, showDpp: boolean): void {
+    this.list.visible = !!live && !!rivals;
+    if (live && rivals) this.drawBoard(t, live, rivals, me);
+    const dppOn = !!live?.pp && showDpp;
+    for (const item of [this.box, this.dpp, this.slash, this.maxDpp]) item.visible = dppOn;
+    if (dppOn) this.drawDpp(t, live!);
+  }
+
+  private drawBoard(t: number, live: Live, rivals: readonly BoardRow[], me: { name: string; avatar?: string | undefined }): void {
+    // Con pp en todas las filas se ordena por pp (como el video); si no, por puntuación.
+    const byPp = !!live.pp && rivals.length > 0 && rivals.every((r) => r.pp !== undefined);
+    const key = (r: BoardRow): number => (byPp ? r.pp! : r.score);
+    const sorted = [...rivals].sort((a, b) => key(b) - key(a));
+    const rankAt = (time: number): number => {
+      const mine = byPp ? Math.round(live.pp!(time)) : Math.round(live.score(time));
+      let i = 0;
+      while (i < sorted.length && Math.round(key(sorted[i]!)) >= mine) i++;
+      return i;
+    };
+    const rank = transition(rankAt, t, SWAP_MS);
+    const total = sorted.length + 1;
+    const startFor = (mine: number): number => Math.max(0, Math.min(mine - (ROWS - 1), total - ROWS));
+    const e = 1 - (1 - rank.p) ** 2;
+    const start = startFor(rank.value);
+    const prevStart = startFor(rank.prev);
+    /** Posición (0 = arriba) del rival `i` o de la fila propia cuando yo ocupo `mine`. */
+    const slot = (i: number | null, mine: number): number => (i === null ? mine : i < mine ? i : i + 1);
+    let used = 0;
+    const entries: (number | null)[] = [...sorted.keys(), null];
+    for (const i of entries) {
+      const now = slot(i, rank.value) - start;
+      const before = slot(i, rank.prev) - prevStart;
+      const visible = now >= 0 && now < ROWS;
+      if (!visible) continue;
+      let row = this.rows[used];
+      if (!row) { row = new RowView(); this.rows.push(row); this.list.addChild(row); }
+      used++;
+      row.visible = true;
+      row.position.set(LEFT, TOP + (before + (now - before) * e) * PITCH + PITCH / 2);
+      row.zIndex = i === null ? 1 : 0;
+      this.fill(row, t, live, i === null ? null : sorted[i]!, me, slot(i, rank.value) + 1);
+    }
+    for (let k = used; k < this.rows.length; k++) this.rows[k]!.visible = false;
+    this.list.sortableChildren = true;
+  }
+
+  private fill(row: RowView, t: number, live: Live, rival: BoardRow | null, me: { name: string; avatar?: string | undefined }, rank: number): void {
+    row.bg.clear();
+    if (!rival) {
+      row.bg.roundRect(0, -21, WIDTH, 42, 8).fill({ color: 0x262626, alpha: 0.85 });
+      row.bg.roundRect(7, -11, 4, 22, 2).fill({ color: 0xffffff });
+    }
+    row.rank.text = String(rank);
+    row.playerName.text = (rival?.name ?? me.name).slice(0, 14);
+    const url = rival ? rival.avatar : me.avatar;
+    const texture = url ? this.avatars.get(url) : undefined;
+    row.avatar.texture = texture ?? Texture.WHITE;
+    row.avatar.tint = texture ? 0xffffff : 0x4a4a55;
+    row.avatar.setSize(27, 27);
+    const grade = rival ? rival.grade ?? '' : live.grade(t);
+    row.gradeText.text = grade.replace(/H$/, '');
+    row.gradeText.style.fill = GRADE_COLORS[grade] ?? 0xffffff;
+    row.setMods(rival ? rival.mods ?? [] : live.mods);
+    if (rival) {
+      row.score.fixed(shortScore(rival.score));
+      row.combo.fixed(rival.combo === undefined ? '' : `${rival.combo}x`);
+      row.pp.fixed(rival.pp === undefined ? '' : `${Math.round(rival.pp)}pp`, 1);
+      row.acc.fixed(rival.accuracy === undefined ? '' : `${rival.accuracy.toFixed(2)}%`, 1);
+      return;
+    }
+    const roll = (view: RollingText, value: (time: number) => number, format: (v: number) => string, align: 0 | 1 = 0): void => {
+      const tr = transition((time) => format(value(time)), t);
+      view.set(tr.value, tr.prev, tr.p, value(t) < value(t - ROLL_MS), align);
+    };
+    roll(row.score, live.score, shortScore);
+    roll(row.combo, live.combo, (v) => `${v}x`);
+    if (live.pp) roll(row.pp, live.pp, (v) => `${Math.round(v)}pp`, 1);
+    else row.pp.fixed('', 1);
+    roll(row.acc, live.accuracy, (v) => `${(v * 100).toFixed(2)}%`, 1);
+  }
+
+  private drawDpp(t: number, live: Live): void {
+    const draw = (view: RollingText, value: (time: number) => number): number => {
+      const tr = transition((time) => `${Math.round(value(time))}dpp`, t);
+      return view.set(tr.value, tr.prev, tr.p, value(t) < value(t - ROLL_MS));
+    };
+    const a = draw(this.dpp, live.pp!);
+    const s = live.maxPp ? this.slash.fixed(' / ') : this.slash.fixed('');
+    const b = live.maxPp ? draw(this.maxDpp, live.maxPp) : this.maxDpp.fixed('');
+    const width = a + s + b;
+    const x = 358 - width / 2;
+    const y = 668;
+    this.box.clear().roundRect(x - 16, y - 8, width + 32, 45, 12).fill({ color: 0x1c1c1c, alpha: 0.75 });
+    this.dpp.position.set(x, y);
+    this.slash.position.set(x + a, y);
+    this.maxDpp.position.set(x + a + s, y);
+  }
+}

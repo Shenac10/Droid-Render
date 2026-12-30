@@ -40,8 +40,8 @@ export interface GameplayConfig {
   animationStyle: 'danser' | 'droid';
   /** Cursor: el propio de danser, el de la skin dibujado como danser, o el de osu!droid. */
   cursorStyle: 'danser' | 'skin' | 'droid';
-  /** Cuerpo de slider y colores de objetos: los de danser o los de la skin/mapa. */
-  sliderStyle: 'danser' | 'skin';
+  /** Cuerpo de slider: danser o skin/mapa. 'video' dibuja también círculos, bola y flechas como la grabación de referencia. */
+  sliderStyle: 'danser' | 'skin' | 'video';
   colorStyle: 'rainbow' | 'skin';
   danserCursorSize: number;
   cursorTrailLength: number;
@@ -132,6 +132,10 @@ export interface GameplayConfig {
   hideInGameUI: boolean;
   /** `removeSliderLock` (false). */
   removeSliderLock: boolean;
+  /** Overlay del video: tarjeta del mapa, barra superior, panel inferior y franja final. */
+  videoOverlay: boolean;
+  /** Elementos del HUD movidos, en JSON (ver `hudPositions.ts`); '' = donde los pone la skin. */
+  hudPositions: string;
   /** `spinnerstyle` de osu!droid: 1 moderno, 0 clásico. -1 = automático según la skin. */
   spinnerStyle: number;
 }
@@ -220,6 +224,8 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   hideInGameUI: false,
   removeSliderLock: false,
   spinnerStyle: -1,
+  hudPositions: '',
+  videoOverlay: false,
 });
 
 /** Devuelve los ajustes por defecto del cliente con las sobrescrituras indicadas (para pruebas o ajustes futuros). */

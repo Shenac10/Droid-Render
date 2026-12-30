@@ -5,13 +5,14 @@ export const OPTION_KEYS = [
   'animationStyle', 'cursorStyle', 'sliderStyle', 'colorStyle', 'danserCursorSize', 'cursorTrailLength', 'cursorGlow',
   'cursorRainbow', 'cursorHue', 'cursorExpand', 'cursorSmoothing', 'sceneStyle', 'danserDim', 'resultsTime', 'showResults', 'cursorTrailBlur', 'snakingInSliders', 'snakingOutSliders', 'followPoints', 'leaderboard', 'strainGraph', 'aimError', 'ripples', 'beatPulse', 'logo', 'epilepsyWarning', 'leadInTime', 'leadInHold', 'rivals', 'backgroundVideo', 'sliderMerge', 'storyboard', 'burstEffects',
   'backgroundBrightness',
-  'showScore', 'showHPBar', 'showComboCounter', 'showPPCounter', 'showHitErrorMeter', 'showUnstableRate', 'showProgressBar', 'drawComboNumbers', 'cursorTrail', 'cursorLongTrail', 'bgParallax', 'useSkinHitsounds', 'showMods', 'showHitCounter', 'showNps', 'showBpm', 'showTps', 'showColorMeter', 'showDpp', 'showKeyOverlay', 'skipIntro', 'cursorScale', 'introDim', 'breakDim', 'globalVolume', 'musicVolume', 'hitsoundVolume', 'useParticles', 'displayPlayfieldBorder', 'showSectionResult', 'spinnerStyle', 'fitFingers',
+  'showScore', 'showHPBar', 'showComboCounter', 'showPPCounter', 'showHitErrorMeter', 'showUnstableRate', 'showProgressBar', 'drawComboNumbers', 'cursorTrail', 'cursorLongTrail', 'bgParallax', 'useSkinHitsounds', 'showMods', 'showHitCounter', 'showNps', 'showBpm', 'showTps', 'showColorMeter', 'showDpp', 'showKeyOverlay', 'skipIntro', 'cursorScale', 'introDim', 'breakDim', 'globalVolume', 'musicVolume', 'hitsoundVolume', 'useParticles', 'displayPlayfieldBorder', 'showSectionResult', 'spinnerStyle', 'fitFingers', 'hudPositions', 'videoOverlay',
 ] as const satisfies readonly (keyof GameplayConfig)[];
 export type RenderOptions = Partial<Pick<GameplayConfig, (typeof OPTION_KEYS)[number]>>;
 
-export const PRESETS: Record<'skin' | 'danser' | 'droid', RenderOptions> = {
+export const PRESETS: Record<'skin' | 'danser' | 'droid' | 'video', RenderOptions> = {
   skin: {}, // predeterminado: tu skin intacta, con animaciones y cursor de danser
   danser: { sliderStyle: 'danser', colorStyle: 'rainbow' },
+  video: { sliderStyle: 'video', leaderboard: true, showDpp: true, videoOverlay: true, logo: false, epilepsyWarning: false, showResults: false },
   droid: { sceneStyle: 'droid', animationStyle: 'droid', cursorStyle: 'droid', followPoints: false },
 };
 
@@ -67,7 +68,8 @@ export function setupOptionsPanel(panel: HTMLElement, apply: (options: RenderOpt
   }
   for (const button of panel.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
     button.addEventListener('click', () => {
-      options = { ...PRESETS[button.dataset.preset as keyof typeof PRESETS] };
+      const { hudPositions } = options; // los estilos no deshacen lo movido
+      options = sanitizeOptions({ ...PRESETS[button.dataset.preset as keyof typeof PRESETS], hudPositions });
       show();
       commit();
     });
