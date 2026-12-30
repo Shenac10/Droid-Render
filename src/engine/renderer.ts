@@ -1020,6 +1020,7 @@ export class PlayfieldRenderer {
   private readonly ppFont = new HudFont();
   private readonly ppText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 28, fontWeight: '700', fontFamily: 'sans-serif' } });
   private ppSeries: RollingSeries | null = null;
+  private strain: PpTimeline['strain'] = null;
   private readonly comboText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 44, fontWeight: '700', fontFamily: 'sans-serif' } });
   private readonly accText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 28, fontWeight: '700', fontFamily: 'sans-serif' } });
 
@@ -1224,6 +1225,8 @@ export class PlayfieldRenderer {
     } : null;
     const rivals = g.leaderboard || this.online?.rivals.length ? (this.online?.rivals.length ? this.online.rivals : parseRivals(g.rivals)) : null;
     const me = { name: this.online?.playerName ?? this.results?.player ?? 'Tú', avatar: this.online?.playerAvatar };
+    // Con el overlay, la tabla baja para dejar sitio a la gráfica.
+    this.videoHud.boardView.y = g.videoOverlay ? 200 : 0;
     this.videoHud.update(t, live, rivals, me, g.showDpp && !g.videoOverlay, g.leaderboardMetric);
   }
 
@@ -1323,6 +1326,7 @@ export class PlayfieldRenderer {
 
   /** Estadísticas nativas (StatisticV2): combo, puntuación y precisión del HUD salen de aquí. */
   setPp(pp: PpTimeline | null): void {
+    this.strain = pp?.strain ?? null;
     this.ppSeries = pp ? new RollingSeries(pp.samples.map((x) => ({ time: x.time, value: x.value })), 0) : null;
     const max = pp?.samples.filter((x) => x.max !== undefined) ?? [];
     const stars = pp?.samples.filter((x) => x.stars !== undefined) ?? [];
@@ -1369,7 +1373,7 @@ export class PlayfieldRenderer {
     const profile = board?.profile;
     const score = (time: number): number => this.scoreSeries?.at(time) ?? 0;
     this.overlay.update(t, {
-      rate, first, last, curve: this.densityCurve(map),
+      rate, first, last, curve: this.densityCurve(map), strain: this.strain ?? null, marks: this.judgments ?? [],
       resultsAt: g.sceneStyle === 'danser' ? this.timeline?.results?.at ?? null : null,
       map: this.mapStats(map),
       avatar: this.videoHud.avatar(board?.playerAvatar),
@@ -1392,7 +1396,7 @@ export class PlayfieldRenderer {
         return { sb: this.sliderBreaks.filter((b) => b <= time).length, miss: at?.misses ?? 0, ok: at?.n100 ?? 0, meh: at?.n50 ?? 0, ur: at?.unstableRate ?? 0 };
       },
       fingers: this.fingers,
-      show: { score: g.showScore, hp: g.showHPBar, combo: g.showComboCounter, pp: g.showPPCounter, ur: g.showUnstableRate, keys: g.showKeyOverlay, graph: g.showProgressBar },
+      show: { score: g.showScore, hp: g.showHPBar, combo: g.showComboCounter, pp: g.showPPCounter, ur: g.showUnstableRate, keys: g.showKeyOverlay, graph: g.showProgressBar, mapStats: g.showMapStats },
     });
   }
 
