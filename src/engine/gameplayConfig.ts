@@ -80,6 +80,7 @@ export interface GameplayConfig {
   bgParallax: boolean;
   useSkinHitsounds: boolean;
   showMods: boolean;
+  showMapStats: boolean;
   showHitCounter: boolean;
   showNps: boolean;
   showBpm: boolean;
@@ -184,6 +185,7 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   bgParallax: true,
   useSkinHitsounds: true,
   showMods: false,
+  showMapStats: true,
   showHitCounter: false,
   showNps: false,
   showBpm: false,
