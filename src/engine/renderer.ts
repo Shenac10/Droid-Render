@@ -1235,11 +1235,11 @@ export class PlayfieldRenderer {
   private drawScene(t: number, map: Beatmap): void {
     const timeline = this.gameplay.sceneStyle === 'danser' ? this.timeline : null;
     const game = timeline && this.gameplay.logo ? gameAlpha(timeline, t) : 1;
-    const hud = timeline ? hudAlpha(timeline, t) * game : 1;
+    const hud = timeline ? hudAlpha(timeline, t, this.gameplay.fadeOutAtEnd) * game : 1;
     this.followPoints.alpha = game;
     this.hud.alpha = hud;
     this.skinOverlay.alpha = hud;
-    const cursor = timeline ? cursorAlpha(timeline, t) * game : 1;
+    const cursor = timeline ? cursorAlpha(timeline, t, this.gameplay.fadeOutAtEnd) * game : 1;
     this.cursorLayer.alpha = cursor;
     if (!this.bg.visible) return;
     const { width, height } = this.bg.texture;
@@ -1253,10 +1253,10 @@ export class PlayfieldRenderer {
     // danser: la imagen cubre la pantalla, ampliada un 10 %, y sigue al cursor.
     const parallax = this.gameplay.bgParallax;
     const scale = Math.max(VIEW_W / width, VIEW_H / height) * (1 + (parallax ? PARALLAX_AMOUNT : 0));
-    const offset = parallax ? parallaxOffset(t, (time) => this.screenCursor(time, cursorAlpha(timeline, time))) : { x: 0, y: 0 };
+    const offset = parallax ? parallaxOffset(t, (time) => this.screenCursor(time, cursorAlpha(timeline, time, this.gameplay.fadeOutAtEnd))) : { x: 0, y: 0 };
     this.bg.scale.set(scale);
     this.bg.position.set((VIEW_W - width * scale) / 2 + offset.x * (VIEW_W / 2), (VIEW_H - height * scale) / 2 + offset.y * (VIEW_H / 2));
-    this.bg.tint = grayTint(backgroundAlpha(timeline, t, this.gameplay.danserDim, this.gameplay.introDim, this.gameplay.breakDim));
+    this.bg.tint = grayTint(backgroundAlpha(timeline, t, this.gameplay.danserDim, this.gameplay.introDim, this.gameplay.breakDim, this.gameplay.fadeOutAtEnd));
   }
 
   /** Posición media de los dedos en pantalla, de -1 a 1 desde el centro. */
