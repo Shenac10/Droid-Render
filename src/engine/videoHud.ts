@@ -228,17 +228,17 @@ export class VideoHud {
   }
 
   /** `rivals` null = sin marcador; `live.pp`/`live.maxPp` null = sin dpp. */
-  update(t: number, live: Live | null, rivals: readonly BoardRow[] | null, me: { name: string; avatar?: string | undefined }, showDpp: boolean): void {
+  update(t: number, live: Live | null, rivals: readonly BoardRow[] | null, me: { name: string; avatar?: string | undefined }, showDpp: boolean, metric: 'score' | 'dpp' = 'score'): void {
     this.list.visible = !!live && !!rivals;
-    if (live && rivals) this.drawBoard(t, live, rivals, me);
+    if (live && rivals) this.drawBoard(t, live, rivals, me, metric);
     const dppOn = !!live?.pp && showDpp;
     for (const item of [this.box, this.dpp, this.slash, this.maxDpp]) item.visible = dppOn;
     if (dppOn) this.drawDpp(t, live!);
   }
 
-  private drawBoard(t: number, live: Live, rivals: readonly BoardRow[], me: { name: string; avatar?: string | undefined }): void {
+  private drawBoard(t: number, live: Live, rivals: readonly BoardRow[], me: { name: string; avatar?: string | undefined }, metric: 'score' | 'dpp'): void {
     // Con pp en todas las filas se ordena por pp (estilo cpol); si no, por puntuación.
-    const byPp = !!live.pp && rivals.length > 0 && rivals.every((r) => r.pp !== undefined);
+    const byPp = metric === 'dpp' && !!live.pp && rivals.length > 0 && rivals.every((r) => r.pp !== undefined);
     const key = (r: BoardRow): number => (byPp ? r.pp! : r.score);
     const sorted = [...rivals].sort((a, b) => key(b) - key(a));
     const rankAt = (time: number): number => {
