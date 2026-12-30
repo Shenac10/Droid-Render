@@ -6,7 +6,7 @@
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import type { FingerTrack } from '../replay/types';
 import { transition } from './rollingDigits';
-import { Placeholder, RollingText } from './videoHud';
+import { fitText, Placeholder, RollingText } from './videoHud';
 
 const PINK = 0xc26a6e, PINK_DARK = 0x4a2628, STAR = 0xf5c451;
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
@@ -36,7 +36,6 @@ export interface OverlayState {
 }
 
 const spaced = (n: number): string => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ' ');
-const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 const label = (size: number, fill = 0xffffff, weight: '500' | '700' = '700', ax = 0): Text => {
   const text = new Text({ text: '', style: { fontFamily: 'Nunito, sans-serif', fontSize: size, fontWeight: weight, fill }, resolution: 2 });
@@ -80,7 +79,7 @@ class HealthArms extends Container {
   }
 }
 
-/** Foto en el centro, ranking nacional con bandera a la izquierda y global con globo a la derecha. */
+/** Foto en el centro; debajo de los brazos de vida, ranking nacional a la izquierda y global a la derecha. */
 class Player extends Container {
   private readonly g = new Graphics();
   private readonly avatar = new Sprite(Texture.EMPTY);
@@ -106,22 +105,23 @@ class Player extends Container {
       this.avatar.position.set(615, 10);
       this.avatar.setSize(50, 50);
     }
-    put(this.playerName, cut(s.player, 18), 640, 77);
+    fitText(this.playerName, s.player, 190);
+    this.playerName.position.set(640, 82);
     this.flag.visible = !!s.flag && s.countryRank !== null;
     if (this.flag.visible) {
       this.flag.texture = s.flag!;
-      this.flag.position.set(583, 17);
+      this.flag.position.set(556, 54);
       this.flag.setSize(24, 16);
     }
     this.country.visible = s.countryRank !== null;
-    put(this.country, `#${s.countryRank}`, this.flag.visible ? 578 : 607, 25);
+    put(this.country, `#${s.countryRank}`, this.flag.visible ? 550 : 580, 62);
     this.global.visible = s.globalRank !== null;
     if (s.globalRank !== null) {
-      g.circle(682, 25, 8).stroke({ width: 1.5, color: 0xffffff });
-      g.ellipse(682, 25, 3.5, 8).stroke({ width: 1, color: 0xffffff });
-      g.moveTo(674, 25).lineTo(690, 25).stroke({ width: 1, color: 0xffffff });
+      g.circle(708, 62, 8).stroke({ width: 1.5, color: 0xffffff });
+      g.ellipse(708, 62, 3.5, 8).stroke({ width: 1, color: 0xffffff });
+      g.moveTo(700, 62).lineTo(716, 62).stroke({ width: 1, color: 0xffffff });
     }
-    put(this.global, `#${s.globalRank}`, 695, 25);
+    put(this.global, `#${s.globalRank}`, 722, 62);
   }
 }
 

@@ -1,6 +1,6 @@
 import { VideoOverlay, type MapStats } from './videoOverlay';
 import { strainCurve } from './extras';
-import { applyMove, parseMoves, type HudElement, type HudMoves } from './hudPositions';
+import { applyMove, keepInside, parseMoves, type HudElement, type HudMoves } from './hudPositions';
 import { HitErrorMeter, METER_HEIGHT, METER_SCALE, meterWidth } from './hitErrorMeter';
 import { bpmAt, COLOR_METER_WIDTH, drawColorMeter, drawPie, notesPerSecond, StatCounter, tapsPerSecond } from './droidHud';
 import { AlphaFilter } from 'pixi.js';
@@ -1196,6 +1196,14 @@ export class PlayfieldRenderer {
   }
 
   /** Datos del panel de resultados; solo se muestra si la línea de tiempo lo incluye. */
+  /** Resumen de las fotos cargadas, para la línea de estado. */
+  photoNote(board: OnlineBoard | null): string {
+    if (!board?.rivals.length) return '';
+    const loaded = board.rivals.filter((r) => this.videoHud.avatar(r.avatar)).length;
+    const ids = board.rivals.filter((r) => r.uid).length;
+    return `fotos del marcador: ${loaded}/${board.rivals.length} (con id: ${ids})`;
+  }
+
   setOnlineBoard(board: OnlineBoard | null): Promise<void> {
     this.online = board;
     return this.videoHud.loadAvatars(board);
@@ -1406,10 +1414,11 @@ export class PlayfieldRenderer {
   }
 
   private arrangeHud(): void {
-    for (const [id, group] of this.hudGroups) applyMove(group, this.hudMoves[id]);
+    for (const [id, group] of this.hudGroups) this.placeHud(id, group);
     this.hudOutline.clear();
     if (!this.hudEditing) return;
     this.hud.alpha = 1;
+    this.hudOutline.rect(2, 2, VIEW_W - 4, VIEW_H - 4).stroke({ width: 3, color: 0xf0c040, alpha: 0.9 });
     for (const [id, group] of this.hudGroups) {
       // Lo oculto se ve tenue mientras se edita, para poder recuperarlo.
       group.alpha = Math.max(0.25, group.alpha);
@@ -1420,7 +1429,29 @@ export class PlayfieldRenderer {
     }
   }
 
-  setHudMoves(moves: HudMoves): void { this.hudMoves = moves; }
+  /** Lo movido nunca se sale del lienzo. Devuelve la corrección aplicada. */
+  private placeHud(id: HudElement, group: Container): { x: number; y: number } {
+    applyMove(group, this.hudMoves[id]);
+    if (!this.hudMoves[id]) return { x: 0, y: 0 };
+    const b = group.getBounds();
+    if (b.width <= 0 || b.height <= 0) return { x: 0, y: 0 };
+    const fix = keepInside(b);
+    group.position.x += fix.x;
+    group.position.y += fix.y;
+    return fix;
+  }
+
+  /** La corrección se guarda en `moves`, para que al arrastrar de vuelta responda al instante. */
+  setHudMoves(moves: HudMoves): void {
+    this.hudMoves = moves;
+    for (const [id, group] of this.hudGroups) {
+      const move = moves[id];
+      if (!move) continue;
+      const fix = this.placeHud(id, group);
+      move.x += fix.x;
+      move.y += fix.y;
+    }
+  }
   setHudEditing(on: boolean): void { this.hudEditing = on; }
   selectHud(id: HudElement | null): void { this.hudSelected = id; }
 

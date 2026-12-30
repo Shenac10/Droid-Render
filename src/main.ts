@@ -131,7 +131,7 @@ async function main(): Promise<void> {
       online = replay ? await loadOnlineBoard(replay) : null;
       await renderer.setOnlineBoard(online?.board ?? null);
     }
-    const notes: string[] = online ? [online.note] : [];
+    const notes: string[] = online ? [online.note, renderer.photoNote(online.board)].filter(Boolean) : [];
     let osuBytes: Uint8Array | null = null;
 
     if (bundle) {

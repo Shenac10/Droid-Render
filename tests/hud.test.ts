@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { meterState } from '../src/engine/hitErrorMeter';
-import { formatMoves, parseMoves } from '../src/engine/hudPositions';
+import { formatMoves, keepInside, parseMoves } from '../src/engine/hudPositions';
 import { animationFrame } from '../src/engine/skin';
 
 const w = { h300: 50, h100: 100, h50: 150 };
@@ -48,3 +48,10 @@ describe('animaciones de skin', () => {
   });
 });
 
+
+describe('límite del lienzo', () => {
+  it('devuelve dentro lo que se sale y no toca lo demás', () => {
+    expect(keepInside({ x: -30, y: 700, width: 100, height: 40 })).toEqual({ x: 30, y: -20 });
+    expect(keepInside({ x: 1250, y: 10, width: 100, height: 40 })).toEqual({ x: -70, y: 0 });
+  });
+});
