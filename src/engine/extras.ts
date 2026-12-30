@@ -19,8 +19,29 @@ export function parseRivals(text: string): { name: string; score: number }[] {
   });
 }
 
-/** Densidad de movimiento por tramo, 0–1. Aproximación: no es el strain de la dificultad oficial. */
-export function strainCurve(objects: readonly { time: number; pos: { x: number; y: number } }[], buckets = 100): number[] {
+/** Tres señales visuales aproximadas (speed, aim y reading), no son strain oficial. */
+export function skillCurves(objects: readonly { time: number; pos: { x: number; y: number } }[], buckets = 100): [number[], number[], number[]] {
+  const speed = new Array<number>(buckets).fill(0);
+  const aim = new Array<number>(buckets).fill(0);
+  const reading = new Array<number>(buckets).fill(0);
+  if (objects.length < 2) return [speed, aim, reading];
+  const from = objects[0]!.time;
+  const length = Math.max(1, objects[objects.length - 1]!.time - from);
+  for (let i = 1; i < objects.length; i++) {
+    const a = objects[i - 1]!, b = objects[i]!;
+    const dt = Math.max(1, b.time - a.time);
+    const distance = Math.hypot(b.pos.x - a.pos.x, b.pos.y - a.pos.y);
+    const k = Math.min(buckets - 1, Math.floor(((b.time - from) / length) * buckets));
+    speed[k]! += 1000 / dt;
+    aim[k]! += distance / dt;
+    reading[k]! += 1 + Math.max(0, 600 - dt) / 150;
+  }
+  const normalize = (values: number[]): number[] => {
+    const max = Math.max(...values, 1e-9);
+    return values.map((v) => v / max);
+  };
+  return [normalize(speed), normalize(aim), normalize(reading)];
+}
   const out = new Array<number>(buckets).fill(0);
   if (objects.length < 2) return out;
   const from = objects[0]!.time;
@@ -40,7 +61,7 @@ export class Extras {
   private readonly g = new Graphics();
   readonly aimView = new Graphics();
   readonly strainView = new Graphics();
-  private curve: { map: Beatmap; values: number[] } | null = null;
+  private curve: { map: Beatmap; values: [number[], number[], number[]] } | null = null;
   constructor() { this.view.addChild(this.g); }
 
   render(t: number, cfg: GameplayConfig, s: ExtrasState | null): void {
@@ -75,11 +96,17 @@ export class Extras {
       }
     }
     if (cfg.strainGraph) {
-      if (this.curve?.map !== s.map) this.curve = { map: s.map, values: strainCurve(objects) };
+      if (this.curve?.map !== s.map) this.curve = { map: s.map, values: skillCurves(objects) };
       const progress = (t - first) / Math.max(1, objects[objects.length - 1]!.time - first);
-      this.curve.values.forEach((v, i) => {
-        this.strainView.rect(340 + i * 6, 680 - v * 50, 5, v * 50 + 1).fill({ color: i / 100 <= progress ? 0x66ccff : 0xffffff, alpha: 0.45 });
+      const [speed, aim, reading] = this.curve.values;
+      const colors = [0x66ccff, 0x70e0a0, 0xf0b45b];
+      [speed, aim, reading].forEach((values, series) => {
+        this.strainView.moveTo(340, 680 - values[0]! * 50);
+        values.forEach((v, i) => this.strainView.lineTo(340 + i * 6, 680 - v * 50));
+        this.strainView.stroke({ width: 2, color: colors[series]!, alpha: 0.82 });
       });
+      this.strainView.rect(340, 684, 600, 2).fill({ color: 0xffffff, alpha: 0.18 });
+      this.strainView.rect(340, 684, 600 * Math.max(0, Math.min(1, progress)), 2).fill({ color: 0xffffff, alpha: 0.6 });
     }
     if (cfg.beatPulse) {
       const tp = s.map.timingPoints.filter((p) => p.beatLength > 0 && p.time <= t).pop() ?? s.map.timingPoints.find((p) => p.beatLength > 0);
