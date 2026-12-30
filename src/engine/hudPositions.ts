@@ -1,14 +1,15 @@
 /** Posiciones libres del HUD: desplazamiento y escala de cada elemento respecto a donde lo pone la skin. */
 import { Container } from 'pixi.js';
 
-export interface HudMove { x: number; y: number; scale: number }
+export interface HudMove { x: number; y: number; scale: number; alpha?: number }
 export type HudMoves = Record<string, HudMove>;
 
 export const HUD_ELEMENTS = {
   health: 'Barra de vida', score: 'Puntuación', accuracy: 'Precisión', combo: 'Combo', pp: 'PP', errorMeter: 'Barra de error',
   colorMeter: 'Error de colores', progress: 'Progreso', ur: 'UR', offset: 'Avg offset', nps: 'Notas/s', bpm: 'BPM', tps: 'Toques/s',
   hitCounter: '100/50/miss', keys: 'Dedos', mods: 'Mods', board: 'Marcador', dpp: 'dpp', aim: 'Aim error', strain: 'Strain',
-  topBar: 'Barra superior', bottomBar: 'Panel inferior', graph: 'Gráfica', presses: 'Toques',
+  ovHp: 'Vida (cpol)', ovPlayer: 'Jugador y ranking (cpol)', ovStars: 'Estrellas (cpol)', ovBpm: 'BPM (cpol)', ovScore: 'Puntuación (cpol)',
+  ovAcc: 'Precisión y grado (cpol)', ovCombo: 'Combo (cpol)', ovPp: 'PP (cpol)', ovCounts: 'UR y conteos (cpol)', graph: 'Gráfica', presses: 'Toques',
 } as const;
 export type HudElement = keyof typeof HUD_ELEMENTS;
 
@@ -24,14 +25,20 @@ export function parseMoves(text: string): HudMoves {
     const m = (raw as Record<string, unknown>)[id];
     if (!Array.isArray(m)) continue;
     out[id] = { x: num(m[0], -1280, 1280, 0), y: num(m[1], -720, 720, 0), scale: num(m[2], 0.25, 4, 1) };
+    const alpha = num(m[3], 0, 1, 1);
+    if (alpha !== 1) out[id]!.alpha = alpha;
   }
   return out;
 }
 
-/** `{"combo":[x,y,escala]}`; lo que está en su sitio no se guarda. */
+/** `{"combo":[x,y,escala,opacidad]}` (la opacidad solo si no es 1; 0 = oculto); lo que está en su sitio no se guarda. */
 export function formatMoves(moves: HudMoves): string {
-  const entries = Object.entries(moves).filter(([, m]) => m.x || m.y || m.scale !== 1)
-    .map(([id, m]) => [id, [Math.round(m.x), Math.round(m.y), Math.round(m.scale * 100) / 100]]);
+  const entries = Object.entries(moves).filter(([, m]) => m.x || m.y || m.scale !== 1 || (m.alpha ?? 1) !== 1)
+    .map(([id, m]) => {
+      const out = [Math.round(m.x), Math.round(m.y), Math.round(m.scale * 100) / 100];
+      if ((m.alpha ?? 1) !== 1) out.push(Math.round(m.alpha! * 100) / 100);
+      return [id, out];
+    });
   return entries.length ? JSON.stringify(Object.fromEntries(entries)) : '';
 }
 
@@ -40,6 +47,7 @@ export function formatMoves(moves: HudMoves): string {
  * cercano de la pantalla, para que los textos que cambian de ancho no tiemblen.
  */
 export function applyMove(group: Container, move: HudMove | undefined): void {
+  group.alpha = move?.alpha ?? 1;
   group.pivot.set(0, 0);
   group.position.set(move?.x ?? 0, move?.y ?? 0);
   group.scale.set(move?.scale ?? 1);

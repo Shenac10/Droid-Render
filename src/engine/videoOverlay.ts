@@ -1,47 +1,38 @@
 /**
- * Overlay del estilo «Como el video»: tarjeta del mapa en la intro, barra superior, panel inferior, gráfica,
- * historial de toques y franja de dificultad al final. Coordenadas de 1280×720 medidas en la grabación de
- * referencia. Todo sale del tiempo de beatmap.
+ * Overlay del estilo «cpol»: barra superior, panel inferior, gráfica, historial de toques y franja de
+ * dificultad al final. Coordenadas de 1280×720 medidas en la grabación de referencia. Cada pieza es un
+ * contenedor propio para poder moverla por separado. Todo sale del tiempo de beatmap.
  */
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import type { FingerTrack } from '../replay/types';
 import { transition } from './rollingDigits';
-import { RollingText } from './videoHud';
+import { Placeholder, RollingText } from './videoHud';
 
 const PINK = 0xc26a6e, PINK_DARK = 0x4a2628, STAR = 0xf5c451;
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 const out = (p: number): number => 1 - (1 - clamp01(p)) ** 3;
 
-export interface MapInfo {
-  title: string; artist: string; version: string; mapper: string;
-  ar: number; od: number; cs: number; hp: number;
-  /** Tiempo de aparición y ventana de 300 reales, en ms. */
-  preemptMs: number; hit300Ms: number;
-  stars: number | null; bpm: number;
-  /** Densidad de movimiento por tramo, 0–1. */
-  curve: readonly number[];
-}
+export interface MapStats { ar: number; od: number; cs: number; hp: number; stars: number | null }
+
+export interface Counts { sb: number; miss: number; ok: number; meh: number; ur: number }
 
 export interface OverlayState {
-  info: MapInfo; rate: number;
-  /** Primer objeto, momento en que aparece y final del último (ms de beatmap). */
-  first: number; appears: number; last: number;
+  rate: number;
+  /** Primer objeto y final del último (ms de beatmap). */
+  first: number; last: number;
   /** La franja final se quita cuando entran los resultados. */
   resultsAt: number | null;
-  thumbnail: Texture | null; avatar: Texture | null; player: string; rank: number | null;
+  map: MapStats;
+  /** Densidad de movimiento por tramo, 0–1. */
+  curve: readonly number[];
+  avatar: Texture | null; flag: Texture | null; player: string;
+  countryRank: number | null; globalRank: number | null;
   score: (t: number) => number; accuracy: (t: number) => number; combo: (t: number) => number;
   grade: (t: number) => string; stars: ((t: number) => number) | null; bpm: number;
   pp: ((t: number) => number) | null; maxPp: ((t: number) => number) | null;
-  maxCombo: number; hp: number; counts: { sb: number; miss: number; ok: number; meh: number; ur: number };
+  maxCombo: number; hp: number; counts: (t: number) => Counts;
   fingers: FingerTrack | null;
   show: { score: boolean; hp: boolean; combo: boolean; pp: boolean; ur: boolean; keys: boolean; graph: boolean };
-}
-
-/** Tarjeta del mapa: entra al empezar y baja desvaneciéndose cuando aparece el primer objeto. */
-export function cardState(t: number, appears: number, introStart: number, rate: number): { alpha: number; y: number } {
-  const enter = clamp01((t - introStart) / (300 * rate));
-  const leave = clamp01((t - appears) / (600 * rate));
-  return { alpha: enter * (1 - leave), y: leave * leave * 160 };
 }
 
 const spaced = (n: number): string => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ' ');
@@ -57,14 +48,10 @@ const put = (text: Text, value: string, x: number, y: number): Text => {
   text.position.set(x, y);
   return text;
 };
-function star(g: Graphics, x: number, y: number, r: number, color: number): void {
-  g.star(x, y, 5, r, r * 0.48).fill(color);
-}
-
 /** Dígitos que ruedan al cambiar; `align` 0 izquierda, 0.5 centro, 1 derecha respecto a `x`. */
 class Counter {
   readonly view: RollingText;
-  constructor(size: number) { this.view = new RollingText(size, '700'); }
+  constructor(size: number, fill = 0xffffff) { this.view = new RollingText(size, '700', fill); }
   set(t: number, f: (time: number) => string, x: number, y: number, align = 0): number {
     const tr = transition(f, t);
     const width = this.view.set(tr.value, tr.prev, tr.p, false);
@@ -73,27 +60,15 @@ class Counter {
   }
 }
 
-class TopBar extends Container {
+class HealthArms extends Container {
   private readonly g = new Graphics();
-  private readonly avatar = new Sprite(Texture.WHITE);
-  private readonly playerName = label(17, 0xffffff, '700', 0.5);
-  private readonly rank = label(16, 0xffffff, '700', 1);
-  private readonly stars = new Counter(17);
-  private readonly bpm = label(17, 0xffffff, '700', 0.5);
-  private readonly score = new Counter(17);
-  private readonly acc = new Counter(17);
-  private readonly grade = label(18, 0x7be08a);
-
-  constructor() {
-    super();
-    this.addChild(this.g, this.avatar, this.playerName, this.rank, this.stars.view, this.bpm, this.score.view, this.acc.view, this.grade);
-  }
-
-  update(t: number, s: OverlayState): void {
+  constructor() { super(); this.addChild(this.g); }
+  update(s: OverlayState): void {
     const g = this.g.clear();
-    // Barra de vida en dos brazos que bajan hacia el avatar.
+    if (!s.show.hp) return;
+    // Barra de vida en dos brazos que bajan hacia la foto.
     const arm = (dir: 1 | -1, to: number, width: number, color: number): void => {
-      // Distancia horizontal al centro; la vida llena desde el avatar hacia fuera.
+      // Distancia horizontal al centro; la vida llena desde la foto hacia fuera.
       const end = 32 + 292 * to;
       const at = (d: number): [number, number] => [640 + dir * d, 45 - 13 * (1 - Math.cos(Math.PI * clamp01((d - 54) / 52)))];
       const shown = [32, 54, 58, 63, 67, 71, 76, 80, 84, 89, 93, 97, 102, 106].filter((d) => d < end).concat(end).map(at);
@@ -101,67 +76,144 @@ class TopBar extends Container {
       for (const p of shown.slice(1)) g.lineTo(...p);
       g.stroke({ width, color, cap: 'round', join: 'round' });
     };
-    if (s.show.hp) for (const dir of [1, -1] as const) { arm(dir, 1, 8, PINK_DARK); if (s.hp > 0) arm(dir, s.hp, 5, PINK); }
-    this.avatar.texture = s.avatar ?? Texture.WHITE;
-    this.avatar.tint = s.avatar ? 0xffffff : 0x4a4a55;
-    this.avatar.position.set(615, 10);
-    this.avatar.setSize(50, 50);
-    put(this.playerName, cut(s.player, 18), 640, 77);
-    put(this.rank, s.rank === null ? '' : `#${s.rank}`, 605, 25);
-    if (s.stars) {
-      star(g, 333, 42, 8, 0xd9b8bc);
-      this.stars.set(t, (time) => s.stars!(time).toFixed(1), 346, 31);
+    for (const dir of [1, -1] as const) { arm(dir, 1, 8, PINK_DARK); if (s.hp > 0) arm(dir, s.hp, 5, PINK); }
+  }
+}
+
+/** Foto en el centro, ranking nacional con bandera a la izquierda y global con globo a la derecha. */
+class Player extends Container {
+  private readonly g = new Graphics();
+  private readonly avatar = new Sprite(Texture.EMPTY);
+  private readonly placeholder = new Placeholder(50);
+  private readonly flag = new Sprite(Texture.EMPTY);
+  private readonly playerName = label(17, 0xffffff, '700', 0.5);
+  private readonly country = label(16, 0xffffff, '700', 1);
+  private readonly global = label(16);
+
+  constructor() {
+    super();
+    this.addChild(this.g, this.placeholder, this.avatar, this.flag, this.playerName, this.country, this.global);
+    this.placeholder.position.set(615, 10);
+  }
+
+  update(s: OverlayState): void {
+    const g = this.g.clear();
+    this.placeholder.visible = !s.avatar;
+    this.placeholder.set(s.player);
+    this.avatar.visible = !!s.avatar;
+    if (s.avatar) {
+      this.avatar.texture = s.avatar;
+      this.avatar.position.set(615, 10);
+      this.avatar.setSize(50, 50);
     }
-    this.stars.view.visible = !!s.stars;
-    put(this.bpm, `${s.bpm}bpm`, 494, 42);
-    this.score.view.visible = this.acc.view.visible = this.grade.visible = s.show.score;
-    this.score.set(t, (time) => spaced(s.score(time)), 817, 31, 0.5);
-    this.acc.set(t, (time) => `${(s.accuracy(time) * 100).toFixed(2)}%`, 941, 31, 1);
+    put(this.playerName, cut(s.player, 18), 640, 77);
+    this.flag.visible = !!s.flag && s.countryRank !== null;
+    if (this.flag.visible) {
+      this.flag.texture = s.flag!;
+      this.flag.position.set(583, 17);
+      this.flag.setSize(24, 16);
+    }
+    this.country.visible = s.countryRank !== null;
+    put(this.country, `#${s.countryRank}`, this.flag.visible ? 578 : 607, 25);
+    this.global.visible = s.globalRank !== null;
+    if (s.globalRank !== null) {
+      g.circle(682, 25, 8).stroke({ width: 1.5, color: 0xffffff });
+      g.ellipse(682, 25, 3.5, 8).stroke({ width: 1, color: 0xffffff });
+      g.moveTo(674, 25).lineTo(690, 25).stroke({ width: 1, color: 0xffffff });
+    }
+    put(this.global, `#${s.globalRank}`, 695, 25);
+  }
+}
+
+class Stars extends Container {
+  private readonly g = new Graphics();
+  private readonly value = new Counter(17);
+  constructor() { super(); this.addChild(this.g, this.value.view); }
+  update(t: number, s: OverlayState): void {
+    this.g.clear();
+    this.value.view.visible = !!s.stars;
+    if (!s.stars) return;
+    this.g.star(333, 42, 5, 8, 3.84).fill(0xd9b8bc);
+    this.value.set(t, (time) => s.stars!(time).toFixed(1), 346, 31);
+  }
+}
+
+class Bpm extends Container {
+  private readonly value = label(17, 0xffffff, '700', 0.5);
+  constructor() { super(); this.addChild(this.value); }
+  update(s: OverlayState): void { put(this.value, `${s.bpm}bpm`, 494, 42); }
+}
+
+class Score extends Container {
+  private readonly value = new Counter(17);
+  constructor() { super(); this.addChild(this.value.view); }
+  update(t: number, s: OverlayState): void {
+    this.value.view.visible = s.show.score;
+    if (s.show.score) this.value.set(t, (time) => spaced(s.score(time)), 817, 31, 0.5);
+  }
+}
+
+class Accuracy extends Container {
+  private readonly value = new Counter(17);
+  private readonly grade = label(18, 0x7be08a);
+  constructor() { super(); this.addChild(this.value.view, this.grade); }
+  update(t: number, s: OverlayState): void {
+    this.value.view.visible = this.grade.visible = s.show.score;
+    if (!s.show.score) return;
+    this.value.set(t, (time) => `${(s.accuracy(time) * 100).toFixed(2)}%`, 941, 31, 1);
     put(this.grade, s.grade(t).replace(/H$/, ''), 947, 42);
   }
 }
 
-class BottomBar extends Container {
+const badge = (g: Graphics, x: number, width: number): void => { g.roundRect(x, 675, width, 32, 7).fill({ color: PINK, alpha: 0.55 }); };
+
+class Combo extends Container {
   private readonly g = new Graphics();
-  private readonly combo = new Counter(18);
-  private readonly pp = new Counter(18);
-  private readonly columns = (['SB', 'Miss', 'UR', 'Ok', 'Meh'] as const).map((name, i) => {
-    const color = [0xd8d8e0, 0xff6b7d, 0xffffff, 0x7be08a, 0xf0c878][i]!;
-    const title = label(11, color, '700', 0.5), value = label(19, color, '700', 0.5);
-    title.text = name;
-    title.position.set([549, 596, 640, 687, 733][i]!, 657);
-    value.y = 674;
-    value.x = title.x;
-    this.addChild(title, value);
-    return { title, value };
-  });
-
-  constructor() {
-    super();
-    this.addChildAt(this.g, 0);
-    this.addChild(this.combo.view, this.pp.view);
-  }
-
+  private readonly value = new Counter(18);
+  constructor() { super(); this.addChild(this.g, this.value.view); }
   update(t: number, s: OverlayState): void {
     const g = this.g.clear();
-    const badge = (x: number, width: number): void => { g.roundRect(x, 675, width, 32, 7).fill({ color: PINK, alpha: 0.55 }); };
-    this.combo.view.visible = s.show.combo;
-    if (s.show.combo) {
-      const broke = s.maxCombo > s.combo(t);
-      const width = this.combo.set(t, (time) => (broke ? `${s.combo(time)} / ${s.maxCombo}x` : `${s.combo(time)}x`), 497, 680, 1);
-      badge(497 - width - 16, width + 30);
-    }
-    this.pp.view.visible = s.show.pp && !!s.pp;
-    if (s.show.pp && s.pp) {
-      const width = this.pp.set(t, (time) => (s.maxPp ? `${spaced(s.pp!(time))} / ${Math.round(s.maxPp(time))}pp` : `${spaced(s.pp!(time))}pp`), 787, 680);
-      badge(773, width + 30);
-    }
-    const values = [s.counts.sb, s.counts.miss, Math.round(s.counts.ur), s.counts.ok, s.counts.meh];
-    this.columns.forEach((c, i) => {
+    this.value.view.visible = s.show.combo;
+    if (!s.show.combo) return;
+    const broke = s.maxCombo > s.combo(t);
+    const width = this.value.set(t, (time) => (broke ? `${s.combo(time)} / ${s.maxCombo}x` : `${s.combo(time)}x`), 497, 680, 1);
+    badge(g, 497 - width - 16, width + 30);
+  }
+}
+
+class Pp extends Container {
+  private readonly g = new Graphics();
+  private readonly value = new Counter(18);
+  constructor() { super(); this.addChild(this.g, this.value.view); }
+  update(t: number, s: OverlayState): void {
+    const g = this.g.clear();
+    this.value.view.visible = s.show.pp && !!s.pp;
+    if (!s.show.pp || !s.pp) return;
+    const width = this.value.set(t, (time) => (s.maxPp ? `${spaced(s.pp!(time))} / ${Math.round(s.maxPp(time))}pp` : `${spaced(s.pp!(time))}pp`), 787, 680);
+    badge(g, 773, width + 30);
+  }
+}
+
+/** UR y conteos sobre la barra de error; los dígitos ruedan al cambiar. */
+class ResultCounts extends Container {
+  private readonly columns = (['sb', 'miss', 'ur', 'ok', 'meh'] as const).map((key, i) => {
+    const color = [0xd8d8e0, 0xff6b7d, 0xffffff, 0x7be08a, 0xf0c878][i]!;
+    const title = label(11, color, '700', 0.5), value = new Counter(19, color);
+    title.text = ['SB', 'Miss', 'UR', 'Ok', 'Meh'][i]!;
+    const x = [549, 596, 640, 687, 733][i]!;
+    title.position.set(x, 657);
+    this.addChild(title, value.view);
+    return { key, title, value, x };
+  });
+
+  update(t: number, s: OverlayState): void {
+    const now = s.counts(t);
+    for (const c of this.columns) {
       // Los conteos salen cuando dejan de ser cero; el UR está siempre.
-      c.title.visible = c.value.visible = i === 2 ? s.show.ur : values[i]! > 0;
-      c.value.text = String(values[i]);
-    });
+      const visible = c.key === 'ur' ? s.show.ur : now[c.key] > 0;
+      c.title.visible = c.value.view.visible = visible;
+      if (visible) c.value.set(t, (time) => String(Math.round(s.counts(time)[c.key])), c.x, 663, 0.5);
+    }
   }
 }
 
@@ -172,8 +224,8 @@ class Graph extends Container {
     const g = this.g.clear();
     if (!s.show.graph) return;
     const progress = clamp01((t - s.first) / Math.max(1, s.last - s.first));
-    const n = s.info.curve.length;
-    s.info.curve.forEach((v, i) => {
+    const n = s.curve.length;
+    s.curve.forEach((v, i) => {
       g.rect(8 + i * (168 / n), 165 - v * 52, 168 / n, v * 52 + 1).fill({ color: i / n <= progress ? PINK : 0xffffff, alpha: i / n <= progress ? 0.85 : 0.3 });
     });
   }
@@ -206,66 +258,16 @@ class Presses extends Container {
   }
 }
 
-class MapCard extends Container {
-  private readonly g = new Graphics();
-  private readonly thumb = new Sprite(Texture.EMPTY);
-  private readonly texts: Text[] = [];
-  private key = '';
-  constructor() { super(); this.addChild(this.g, this.thumb); }
-
-  update(s: OverlayState): void {
-    const i = s.info;
-    const key = `${i.title}|${i.version}|${i.ar}|${i.od}|${i.cs}|${i.hp}|${i.stars}|${s.thumbnail?.uid}`;
-    if (key === this.key) return;
-    this.key = key;
-    for (const t of this.texts.splice(0)) t.destroy();
-    const g = this.g.clear();
-    const add = (value: string, x: number, y: number, size: number, fill = 0xffffff, ax = 0): void => {
-      const t = put(label(size, fill, '700', ax), value, x, y);
-      this.texts.push(t);
-      this.addChild(t);
-    };
-    g.roundRect(345, 186, 590, 80, 10).fill({ color: PINK, alpha: 0.95 });
-    g.roundRect(345, 302, 590, 268, 10).fill({ color: PINK_DARK, alpha: 0.95 });
-    this.thumb.visible = !!s.thumbnail;
-    if (s.thumbnail) {
-      this.thumb.texture = s.thumbnail;
-      this.thumb.position.set(358, 201);
-      this.thumb.setSize(72, 50);
-    }
-    add(cut(`${i.title} [${i.version}]`, 44), 446, 216, 18);
-    add(cut(`by ${i.artist}`, 52), 446, 240, 14);
-    const bar = (name: string, value: number, x: number, y: number, color: number, inside: string): void => {
-      add(name, x, y, 12);
-      g.roundRect(x + 24, y - 7, 244, 14, 3).fill({ color, alpha: 0.3 });
-      g.roundRect(x + 24, y - 7, 244 * clamp01(value / 11), 14, 3).fill(color);
-      add(inside, x + 29, y, 10);
-      add(value.toFixed(2), x + 263, y, 10, 0xffffff, 1);
-    };
-    bar('AR', i.ar, 358, 323, 0x7fc75a, `${Math.round(i.preemptMs)}ms`);
-    bar('OD', i.od, 358, 344, 0xa15fd6, `${i.hit300Ms.toFixed(1)}ms`);
-    bar('CS', i.cs, 654, 323, 0xd95a5f, '');
-    bar('HP', i.hp, 654, 344, 0x5f72d6, '');
-    add('Densidad del mapa', 920, 370, 11, 0xd9a0a4, 1);
-    g.rect(372, 385, 548, 130).stroke({ width: 1, color: 0xffffff, alpha: 0.12 });
-    i.curve.forEach((v, k) => {
-      const x = 372 + (k / Math.max(1, i.curve.length - 1)) * 548, y = 512 - v * 120;
-      if (k === 0) g.moveTo(x, y); else g.lineTo(x, y);
-    });
-    if (i.curve.length > 1) g.stroke({ width: 2.5, color: 0xf0a0a4 });
-    add(`mapa de ${cut(i.mapper, 24)}`, 920, 547, 13, 0xffffff, 1);
-    if (i.stars !== null) star(g, 578, 600, 10, STAR);
-    add(`${i.stars === null ? '' : `${i.stars.toFixed(2)}  •  `}${i.bpm}bpm`, 594, 600, 17);
-  }
+function star(g: Graphics, x: number, y: number, r: number, color: number): void {
+  g.star(x, y, 5, r, r * 0.48).fill(color);
 }
 
 class EndBar extends Container {
   private readonly g = new Graphics();
   private readonly texts = Array.from({ length: 9 }, (_, i) => label(i === 8 ? 24 : 13, i === 8 ? STAR : 0xffffff, '700', i === 8 ? 0.5 : i % 2 ? 1 : 0));
   constructor() { super(); this.addChild(this.g, ...this.texts); }
-  update(s: OverlayState): void {
+  update(i: MapStats): void {
     const g = this.g.clear();
-    const i = s.info;
     g.rect(0, 0, 1280, 62).fill({ color: 0x000000, alpha: 0.45 });
     const stats = [['CS', i.cs, 0xd95a5f, 340], ['AR', i.ar, 0x7fc75a, 458], ['OD', i.od, 0xa15fd6, 722], ['HP', i.hp, 0x5f72d6, 840]] as const;
     stats.forEach(([name, value, color, x], k) => {
@@ -283,42 +285,44 @@ class EndBar extends Container {
 }
 
 export class VideoOverlay {
-  /** Van dentro del HUD (se pueden mover). */
-  readonly top = new TopBar();
-  readonly bottom = new BottomBar();
-  readonly graph = new Graph();
-  readonly presses = new Presses();
-  /** Van por encima de todo y no se atenúan con el HUD. */
+  /** Van dentro del HUD: cada una se puede mover, agrandar u ocultar. */
+  readonly parts = {
+    ovHp: new HealthArms(), ovPlayer: new Player(), ovStars: new Stars(), ovBpm: new Bpm(), ovScore: new Score(),
+    ovAcc: new Accuracy(), ovCombo: new Combo(), ovPp: new Pp(), ovCounts: new ResultCounts(), graph: new Graph(), presses: new Presses(),
+  };
+
+  /** Franja final: va por encima de todo y no se atenúa con el HUD. */
   readonly screen = new Container();
-  private readonly card = new MapCard();
   private readonly end = new EndBar();
 
   constructor() {
-    this.screen.addChild(this.card, this.end);
+    this.screen.addChild(this.end);
     this.hide();
   }
 
   hide(): void {
-    for (const view of [this.top, this.bottom, this.graph, this.presses, this.screen]) view.visible = false;
+    for (const view of Object.values(this.parts)) view.visible = false;
+    this.screen.visible = false;
   }
 
-  update(t: number, s: OverlayState, introStart: number): void {
-    for (const view of [this.top, this.bottom, this.graph, this.presses, this.screen]) view.visible = true;
-    this.top.update(t, s);
-    this.bottom.update(t, s);
-    this.graph.update(t, s);
-    this.presses.update(t, s);
-    const card = cardState(t, s.appears, introStart, s.rate);
-    this.card.visible = card.alpha > 0;
-    if (this.card.visible) {
-      this.card.update(s);
-      this.card.alpha = card.alpha;
-      this.card.y = card.y;
-    }
+  update(t: number, s: OverlayState): void {
+    const p = this.parts;
+    for (const view of Object.values(p)) view.visible = true;
+    p.ovHp.update(s);
+    p.ovPlayer.update(s);
+    p.ovStars.update(t, s);
+    p.ovBpm.update(s);
+    p.ovScore.update(t, s);
+    p.ovAcc.update(t, s);
+    p.ovCombo.update(t, s);
+    p.ovPp.update(t, s);
+    p.ovCounts.update(t, s);
+    p.graph.update(t, s);
+    p.presses.update(t, s);
     const since = (t - s.last - 500 * s.rate) / (500 * s.rate);
-    this.end.visible = since > 0 && (s.resultsAt === null || t < s.resultsAt);
-    if (this.end.visible) {
-      this.end.update(s);
+    this.screen.visible = since > 0 && (s.resultsAt === null || t < s.resultsAt);
+    if (this.screen.visible) {
+      this.end.update(s.map);
       this.end.y = -62 * (1 - out(since));
     }
   }

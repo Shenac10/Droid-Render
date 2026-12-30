@@ -24,7 +24,7 @@ try {
   const page = await browser.newPage({ acceptDownloads: true });
   page.on('pageerror', (e) => console.error('Error de página:', e.message));
   // El navegador puede bloquear la API por CORS: la petición se hace desde Node.
-  await page.route(/^https:\/\/(odp\.mysterken\.com|(new\.)?osudroid\.moe)\//, async (route) => {
+  await page.route(/^https:\/\/(odp\.mysterken\.com|(new\.)?osudroid\.moe|flagcdn\.com)\//, async (route) => {
     try {
       const response = await route.fetch();
       await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { meterState } from '../src/engine/hitErrorMeter';
 import { formatMoves, parseMoves } from '../src/engine/hudPositions';
-import { cardState } from '../src/engine/videoOverlay';
 import { animationFrame } from '../src/engine/skin';
 
 const w = { h300: 50, h100: 100, h50: 150 };
@@ -27,6 +26,11 @@ describe('posiciones del HUD', () => {
     expect(text).toBe('{"combo":[10,-5,1.25]}');
     expect(parseMoves(text)).toEqual({ combo: { x: 10, y: -5, scale: 1.25 } });
   });
+  it('guarda la opacidad y lo oculto', () => {
+    const moves = { ovPp: { x: 0, y: 0, scale: 1, alpha: 0 } };
+    expect(formatMoves(moves)).toBe('{"ovPp":[0,0,1,0]}');
+    expect(parseMoves(formatMoves(moves))).toEqual(moves);
+  });
   it('ignora texto inválido y elementos desconocidos', () => {
     expect(parseMoves('nada')).toEqual({});
     expect(parseMoves('{"x":[1,2,3]}')).toEqual({});
@@ -44,10 +48,3 @@ describe('animaciones de skin', () => {
   });
 });
 
-describe('tarjeta de intro', () => {
-  it('entra, se queda y baja al aparecer el primer objeto', () => {
-    expect(cardState(0, 3000, 0, 1).alpha).toBe(0);
-    expect(cardState(1000, 3000, 0, 1)).toEqual({ alpha: 1, y: 0 });
-    expect(cardState(3600, 3000, 0, 1)).toEqual({ alpha: 0, y: 160 });
-  });
-});

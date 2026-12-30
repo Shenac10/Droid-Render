@@ -667,3 +667,11 @@ No copiado: gráfica de playcount, favs/plays, bandera y ranking global (sin dat
 Pruebas: typecheck, 250 pruebas, build y capturas en Chrome headless con datos sintéticos.
 
 Pendiente: probar con un replay real. Retomar: `npm ci && npm test && npm run build`.
+
+## Paso 54 — Estilo cpol, std pc, HUD personalizable y rankings
+
+- «Como el video» pasa a llamarse «Estilo cpol»; el slider, «Estilo std pc» y solo cambia el cuerpo.
+- Quitada la ficha del mapa de la intro (se mantiene la franja final).
+- HUD: cada pieza del overlay se mueve, agranda, transparenta u oculta; en Colab la vista previa envía los cambios a las opciones.
+- UR y conteos con dígitos rodantes. Iconos de mods de DroidCard. Fotos redondas (inicial si no hay). Ranking nacional y global del jugador.
+- Probado con APIs simuladas: falta comprobar fotos y rankings en Colab real.

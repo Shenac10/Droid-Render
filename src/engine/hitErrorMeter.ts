@@ -3,7 +3,9 @@
  * fondo negro, bandas 300/100/50, línea central, una marca por golpe que se apaga en 10 s, flecha con la media
  * móvil y el UR encima. Todo sale del tiempo de beatmap, así que vista previa y video coinciden.
  */
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
+import { transition } from './rollingDigits';
+import { RollingText } from './videoHud';
 
 export interface TimingHit { time: number; error: number }
 export interface Windows { h300: number; h100: number; h50: number }
@@ -55,11 +57,10 @@ export class HitErrorMeter {
   private readonly base = new Graphics();
   private readonly ticks = new Graphics();
   private readonly top = new Graphics();
-  private readonly ur = new Text({ text: '', style: { fill: 0xffffff, fontSize: 15, fontWeight: '700', fontFamily: 'Nunito, sans-serif' }, resolution: 2 });
+  private readonly ur = new RollingText(15, '700');
 
   constructor() {
     this.ticks.blendMode = 'add';
-    this.ur.anchor.set(0.5, 1);
     this.view.addChild(this.base, this.ticks, this.top, this.ur);
   }
 
@@ -78,7 +79,9 @@ export class HitErrorMeter {
     this.top.clear().rect(mid - 1, 0, 2, METER_HEIGHT).fill(0xffffff)
       .poly([ax - 4.2, ay - 7.2, ax + 4.2, ay - 7.2, ax, ay]).fill(0xffffff);
     this.ur.visible = showUr;
-    this.ur.text = `${Math.round(s.unstableRate)}UR`;
-    this.ur.position.set(mid, -3.75);
+    if (!showUr) return;
+    const tr = transition((time) => `${Math.round(meterState(hits, time, w, rate).unstableRate)}UR`, t);
+    const urWidth = this.ur.set(tr.value, tr.prev, tr.p, parseInt(tr.value) < parseInt(tr.prev));
+    this.ur.position.set(mid - urWidth / 2, -24);
   }
 }

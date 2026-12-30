@@ -50,13 +50,13 @@
         <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Posición del replay" />
         <label>Velocidad <select id="rate"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="1.5">1.5x</option><option value="2">2x</option></select></label>
         <button id="hudEdit" type="button">Mover elementos</button>
-        <span id="hudTools" hidden><b data-hud="name">Toca un elemento y arrástralo</b> <button type="button" data-hud="smaller">−</button> <button type="button" data-hud="bigger">+</button> <button type="button" data-hud="reset">Restablecer</button></span>
+        <span id="hudTools" hidden><b data-hud="name">Toca un elemento y arrástralo</b> <select data-hud="pick" aria-label="Elemento"><option value="">Elegir elemento…</option></select> <button type="button" data-hud="smaller">−</button> <button type="button" data-hud="bigger">+</button> <button type="button" data-hud="fade">Transparencia</button> <button type="button" data-hud="hide">Ocultar / mostrar</button> <button type="button" data-hud="reset">Restablecer todo</button></span>
         <details id="options">
           <summary>Opciones</summary>
           <div class="panel">
-            <div><button type="button" data-preset="skin">Mi skin</button> <button type="button" data-preset="danser">Skin de danser</button> <button type="button" data-preset="droid">osu!droid</button> <button type="button" data-preset="video">Como el video</button></div>
+            <div><button type="button" data-preset="skin">Mi skin</button> <button type="button" data-preset="danser">Skin de danser</button> <button type="button" data-preset="droid">osu!droid</button> <button type="button" data-preset="video">Estilo cpol</button></div>
             <label>Animaciones <select data-option="animationStyle"><option value="danser">danser</option><option value="droid">osu!droid</option></select></label>
-            <label>Sliders <select data-option="sliderStyle"><option value="danser">danser</option><option value="skin">Mi skin</option><option value="video">Como el video</option></select></label>
+            <label>Sliders <select data-option="sliderStyle"><option value="danser">danser</option><option value="skin">Mi skin</option><option value="video">Estilo std pc</option></select></label>
             <label>Colores <select data-option="colorStyle"><option value="rainbow">Arcoíris danser</option><option value="skin">Skin / mapa</option></select></label>
             <label>Spinner <select data-option="spinnerStyle"><option value="-1">Automático (según skin)</option><option value="1">Moderno (osu!droid)</option><option value="0">Clásico (osu!droid)</option></select></label>
             <label>Cursor <select data-option="cursorStyle"><option value="danser">danser</option><option value="skin">Mi skin (como danser)</option><option value="droid">osu!droid (skin con difuminado)</option></select></label>
@@ -92,7 +92,7 @@
             <label>Hitsounds <input type="range" data-option="hitsoundVolume" min="0" max="100" step="5" /></label>
             <label><input type="checkbox" data-option="useSkinHitsounds" /> Hitsounds de la skin</label>
             <b>Pantalla</b>
-            <label><input type="checkbox" data-option="videoOverlay" /> Overlay del video (intro, barras y final)</label>
+            <label><input type="checkbox" data-option="videoOverlay" /> Overlay estilo cpol (barras y final)</label>
             <label>Posiciones de elementos <textarea id="hudPositions" data-option="hudPositions" rows="2"></textarea></label>
             <label><input type="checkbox" data-option="showSectionResult" /> Section-pass / Section-fail</label>
             <label><input type="checkbox" data-option="showScore" /> Puntuación y precisión</label>

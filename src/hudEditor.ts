@@ -9,6 +9,9 @@ export function setupHudEditor(renderer: PlayfieldRenderer, ui: { toggle: HTMLEl
   let selected: HudElement | null = null;
   let drag: { id: number; x: number; y: number } | null = null;
 
+  const picker = ui.tools.querySelector<HTMLSelectElement>('[data-hud="pick"]')!;
+  for (const [id, label] of Object.entries(HUD_ELEMENTS)) picker.add(new Option(label, id));
+
   const save = (): void => {
     ui.store.value = formatMoves(moves);
     ui.store.dispatchEvent(new Event('input', { bubbles: true }));
@@ -17,6 +20,7 @@ export function setupHudEditor(renderer: PlayfieldRenderer, ui: { toggle: HTMLEl
     selected = id;
     renderer.selectHud(id);
     name.textContent = id ? HUD_ELEMENTS[id] : 'Toca un elemento y arrástralo';
+    picker.value = id ?? '';
   };
   /** El canvas usa `object-fit: contain`: hay que descontar las bandas. */
   const point = (e: PointerEvent): { x: number; y: number } => {
@@ -61,6 +65,8 @@ export function setupHudEditor(renderer: PlayfieldRenderer, ui: { toggle: HTMLEl
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
 
+  picker.addEventListener('change', () => select((picker.value || null) as HudElement | null));
+
   for (const button of ui.tools.querySelectorAll<HTMLButtonElement>('button[data-hud]')) {
     button.addEventListener('click', () => {
       moves = parseMoves(ui.store.value);
@@ -68,7 +74,9 @@ export function setupHudEditor(renderer: PlayfieldRenderer, ui: { toggle: HTMLEl
       if (action === 'reset') moves = {};
       else if (selected) {
         const m = (moves[selected] ??= { x: 0, y: 0, scale: 1 });
-        m.scale = Math.min(4, Math.max(0.25, m.scale + (action === 'bigger' ? 0.1 : -0.1)));
+        if (action === 'hide') m.alpha = m.alpha === 0 ? 1 : 0;
+        else if (action === 'fade') m.alpha = (m.alpha ?? 1) > 0.3 ? (m.alpha ?? 1) - 0.25 : 1;
+        else m.scale = Math.min(4, Math.max(0.25, m.scale + (action === 'bigger' ? 0.1 : -0.1)));
       }
       save();
     });
