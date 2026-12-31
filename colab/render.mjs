@@ -54,6 +54,7 @@ try {
   await load('#beatmap', a.beatmap);
   if (a.replay) await load('#replay', a.replay);
 
+  await page.$eval('#exportMenu', (e) => { e.open = true; }); // cerrado, sus campos no se pueden rellenar
   await page.fill('#exportFps', a.fps);
   await page.selectOption('#exportRes', a.res);
   await page.selectOption('#exportBlur', a.blur);

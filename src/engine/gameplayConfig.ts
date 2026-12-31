@@ -110,6 +110,12 @@ export interface GameplayConfig {
   leaderboard: boolean;
   /** Métrica usada para ordenar la tabla del mapa. */
   leaderboardMetric: 'score' | 'dpp';
+  /** `panels`: tarjetas como los paneles de la vida cpol; `cards`: las filas anteriores; `danser`: el marcador de danser-go. */
+  leaderboardStyle: 'panels' | 'cards' | 'danser';
+  /** Lado del marcador; `auto`: el habitual de cada estilo, apartándose de los dedos. */
+  leaderboardSide: 'auto' | 'left' | 'right';
+  /** Flechas de aviso de danser antes de que vuelva el juego. */
+  warningArrows: boolean;
   strainGraph: boolean;
   aimError: boolean;
   ripples: boolean;
@@ -214,6 +220,9 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   followPoints: true,
   leaderboard: true,
   leaderboardMetric: 'score',
+  leaderboardStyle: 'panels',
+  leaderboardSide: 'auto',
+  warningArrows: true,
   strainGraph: false,
   aimError: false,
   ripples: false,

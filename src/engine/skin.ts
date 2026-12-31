@@ -80,6 +80,8 @@ const DEFAULT_CONFIG: DroidSkinConfig = {
 
 const IMAGE_NAMES: Record<string, string[]> = {
   'section-pass': ['section-pass@2x.png', 'section-pass.png'],
+  ...Object.fromEntries(['menu-button-background', 'scoreboard-explosion-1', 'scoreboard-explosion-2', 'arrow-warning', 'play-warningarrow']
+    .map((n) => [n, [`${n}@2x.png`, `${n}.png`]])),
   'section-fail': ['section-fail@2x.png', 'section-fail.png'],
   hitcircle: ['hitcircle@2x.png', 'hitcircle.png'],
   hitcircleoverlay: ['hitcircleoverlay@2x.png', 'hitcircleoverlay.png'],
@@ -460,11 +462,12 @@ export class DroidSkin {
       } catch { /* fallback individual */ }
     }
     // Fuentes numéricas: se cargan únicamente los dígitos que realmente existan.
-    const prefixes = new Set([cfg.hitCirclePrefix, cfg.comboPrefix, cfg.scorePrefix, 'default', 'score']);
+    const prefixes = new Set([cfg.hitCirclePrefix, cfg.comboPrefix, cfg.scorePrefix, 'default', 'score', 'scoreentry']);
     for (const prefix of prefixes) {
       // `SpriteFont` de osu!droid: dígitos, `.`→«comma», `%`→«percent», `x`, `d` y `p` (contador de dpp).
       const glyphs = new Map<string, string>(['0','1','2','3','4','5','6','7','8','9'].map((d) => [d, d] as const));
-      if (prefix === cfg.comboPrefix || prefix === cfg.scorePrefix) for (const [c, n] of [['x', 'x'], ['.', 'comma'], ['%', 'percent'], ['d', 'd'], ['p', 'p']] as const) glyphs.set(c, n);
+      if (prefix === 'scoreentry') for (const [c, n] of [['x', 'x'], [',', 'comma'], ['.', 'dot']] as const) glyphs.set(c, n);
+      else if (prefix === cfg.comboPrefix || prefix === cfg.scorePrefix) for (const [c, n] of [['x', 'x'], ['.', 'comma'], ['%', 'percent'], ['d', 'd'], ['p', 'p']] as const) glyphs.set(c, n);
       for (const [glyph, assetName] of glyphs) {
         const entry = pickImage(fontAssetCandidates(prefix, assetName));
         if (!entry) continue;

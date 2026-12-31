@@ -723,3 +723,46 @@ Pendiente: medir en una T4 real. Se probó dibujar el HUD una sola vez por fotog
 - Overlay cpol: letras de ranking con los colores de DroidCard.
 - Basta con cargar el replay: el .osz se busca por MD5 y se descarga (la carga manual sigue y tiene prioridad). No probado contra los espejos reales.
 - Cursor danser: usa el cursor de la skin y tiñe la estela con el color de su `cursortrail` (salvo con «Cursor arcoíris»).
+
+## Paso 59 — Marcador estilo danser y flechas de aviso — v0.52.0
+
+- `leaderboardStyle: 'danser'` (opción «Estilo del marcador»; el estilo «danser» lo activa). Portado de `scoreboard.go` y `scoreboardentry.go`: 6 filas con el 1.º fijo, `menu-button-background`, `scoreentry-*`, fotos, movimiento de 600 ms y `scoreboard-explosion-*` al adelantar. Sin esas imágenes usa tarjetas y texto propios. «Tarjetas» sigue igual y es el predeterminado.
+- `warningArrows` (activado; el estilo cpol lo apaga): flechas de `initArrows` al final de descansos e intros largas.
+
+Pruebas: typecheck, 267 pruebas, build y capturas del marcador y las flechas como componentes sueltos en Chrome headless, con datos sintéticos.
+
+Pendiente: probar con replay y skin reales (el destello no se ha visto con una skin). `colab/render_opciones.mjs` no está en el repo y los notebooks lo llaman. APK sin recompilar.
+
+## Paso 60 — Marcador en tarjetas cpol — v0.53.0
+
+- `leaderboardStyle: 'panels'` (predeterminado): tarjetas inclinadas como los paneles «Barras» de la vida cpol, con su color y Nunito. Mismos datos que antes. Quedan «Clásico» y «Danser».
+- Las flechas de aviso se meten hacia dentro cuando hay marcador, para no encimarse.
+
+Pruebas: typecheck, pruebas, build y captura en Chrome headless con datos sintéticos. Falta probar con un replay real.
+
+## Paso 61 — Lado y animaciones del marcador — v0.54.0
+
+- `leaderboardSide`: auto, izquierda o derecha (los tres estilos).
+- Tarjetas y clásico: entrada escalonada al empezar el juego y pulso de la tarjeta propia al adelantar. Danser mantiene sus animaciones.
+
+Pruebas: typecheck, pruebas, build y capturas en Chrome headless con datos sintéticos.
+
+## Paso 62 — Mods alternados y saltos grandes — v0.55.0
+
+- Tarjetas con más de 2 mods: se alternan por parejas cada 2,5 s, con rebote y destello (rivales y fila propia).
+- Salto de más de 10 puestos: la lista se recorre puesto por puesto (1,1 s) y sale «▲ +N». Antes quedaba vacía un instante.
+- Solo en «Tarjetas cpol» y «Clásico»; «Danser» no cambia.
+
+Pruebas: typecheck, pruebas, build y video en Chrome headless con datos sintéticos.
+
+## Paso 63 — Recorrido en todos los adelantamientos — v0.56.0
+
+- Fuera del top 8, cualquier adelantamiento (también de 1 puesto) recorre la lista y muestra «▲ +N»; varios seguidos se encadenan.
+- Dentro del top 8, la animación anterior: la tarjeta sube con un pulso.
+
+Pruebas: typecheck, pruebas, build y video en Chrome headless con datos sintéticos.
+
+## Paso 64 — Recorrido más suave y APK — v0.57.0
+
+- Recorrido de 1,8 s (antes 0,9) con curva de seno; subida en el top 8 de 0,5 s (antes 0,17).
+- APK 0.57.0 (`versionCode` 64), firmado con una clave nueva: la anterior no está en el repo, así que hay que desinstalar la app antes de instalarlo.
