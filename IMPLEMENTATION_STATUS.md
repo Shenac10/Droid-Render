@@ -1,5 +1,11 @@
 # DroidRender — estado de implementación
 
+## v0.52.0 — marcador estilo danser
+
+- Hecho: «Estilo del marcador» Tarjetas / danser (paneles a la izquierda, líder fijo, deslizamiento y destello al adelantar).
+- v0.52.1: los paneles del estilo danser usan la estética de las barras cpol.
+- Pendiente: sin probar en un teléfono.
+
 ## v0.51.0 — APK, diseños cpol y marcador
 
 - Hecho: envoltorio Android (`android/`), APK en `apk/`; color del overlay cpol; tabla por score o dpp.

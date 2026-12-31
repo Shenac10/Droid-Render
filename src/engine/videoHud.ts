@@ -2,6 +2,7 @@
  * Marcador lateral y contador de dpp como la grabación de referencia (762×428 llevada a 1280×720).
  * Todo se calcula a partir del tiempo, así que la vista previa y el video coinciden.
  */
+import { DanserBoard } from './danserBoard';
 import { CPOL_GRADE_COLORS } from './gradeColors';
 import '@fontsource/nunito/500.css';
 import '@fontsource/nunito/700.css';
@@ -196,6 +197,9 @@ export class VideoHud {
   private readonly list = new Container();
   private readonly rows: RowView[] = [];
   private readonly box = new Graphics();
+  private readonly danser = new DanserBoard();
+  style: 'cards' | 'danser' = 'cards';
+  set panelColor(color: number) { this.danser.panelColor = color; }
   private readonly dpp = new RollingText(21, '500');
   private readonly slash = new RollingText(21, '500');
   private readonly maxDpp = new RollingText(21, '500');
@@ -203,7 +207,7 @@ export class VideoHud {
   private readonly flags = new Map<string, Texture>();
 
   constructor() {
-    this.boardView.addChild(this.list);
+    this.boardView.addChild(this.list, this.danser);
     this.dppView.addChild(this.box, this.dpp, this.slash, this.maxDpp);
   }
 
@@ -232,8 +236,13 @@ export class VideoHud {
 
   /** `rivals` null = sin marcador; `live.pp`/`live.maxPp` null = sin dpp. */
   update(t: number, live: Live | null, rivals: readonly BoardRow[] | null, me: { name: string; avatar?: string | undefined }, showDpp: boolean, metric: 'score' | 'dpp' = 'score'): void {
-    this.list.visible = !!live && !!rivals;
-    if (live && rivals) this.drawBoard(t, live, rivals, me, metric);
+    const danser = this.style === 'danser';
+    this.list.visible = !!live && !!rivals && !danser;
+    this.danser.visible = !!live && !!rivals && danser;
+    if (live && rivals) {
+      if (danser) this.danser.update(t, live, rivals, me, metric, (url) => this.avatar(url));
+      else this.drawBoard(t, live, rivals, me, metric);
+    }
     const dppOn = !!live?.pp && showDpp;
     for (const item of [this.box, this.dpp, this.slash, this.maxDpp]) item.visible = dppOn;
     if (dppOn) this.drawDpp(t, live!);
