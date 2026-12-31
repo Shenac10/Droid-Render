@@ -45,6 +45,10 @@ export interface GameplayConfig {
   colorStyle: 'rainbow' | 'skin';
   /** Diseño de la barra de vida: recursos de la skin o versión clean. */
   healthBarStyle: 'skin' | 'minimal';
+  /** Barra de vida del overlay cpol. */
+  cpolHpStyle: 'panels' | 'arms';
+  /** Color del overlay cpol: 'original', 'auto' (según el fondo) o un hexadecimal. */
+  cpolColor: string;
   danserCursorSize: number;
   /** Escala visual de los círculos y sliders del campo. */
   hitCircleScale: number;
@@ -161,6 +165,8 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   sliderStyle: 'skin',
   colorStyle: 'skin',
   healthBarStyle: 'skin',
+  cpolHpStyle: 'arms',
+  cpolColor: 'original',
   danserCursorSize: 12,
   hitCircleScale: 0.9,
   cursorTrailLength: 1,
@@ -206,7 +212,7 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   hitsoundVolume: 100,
   showSectionResult: true,
   followPoints: true,
-  leaderboard: false,
+  leaderboard: true,
   leaderboardMetric: 'score',
   strainGraph: false,
   aimError: false,

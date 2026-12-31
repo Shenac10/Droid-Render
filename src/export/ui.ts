@@ -8,7 +8,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
   return el as T;
 };
 
-export function setupExportUi(opts: { getSources: () => SceneSources | null; status: HTMLElement; beforeStart: () => void }): void {
+export function setupExportUi(opts: { getSources: () => SceneSources | null; status: HTMLElement; beforeStart: () => void; afterEnd?: () => void }): void {
   const fpsInput = $<HTMLInputElement>('exportFps');
   const resSelect = $<HTMLSelectElement>('exportRes');
   const blurSelect = $<HTMLSelectElement>('exportBlur');
@@ -56,7 +56,7 @@ export function setupExportUi(opts: { getSources: () => SceneSources | null; sta
         ? 'Exportación cancelada.'
         : `No se pudo exportar: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
-      controller = null; setBusy(false);
+      controller = null; setBusy(false); opts.afterEnd?.();
     }
   });
   cancel.addEventListener('click', () => controller?.abort());

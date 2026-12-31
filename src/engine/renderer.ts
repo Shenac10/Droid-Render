@@ -1,5 +1,6 @@
 import { skinColor } from './skinColor';
 import { VideoOverlay, type MapStats } from './videoOverlay';
+import { accentFrom } from './accent';
 import type { StrainGraph } from '../replay/strain';
 import { applyMove, keepInside, parseMoves, type HudElement, type HudMoves } from './hudPositions';
 import { HitErrorMeter, METER_HEIGHT, METER_SCALE, meterWidth } from './hitErrorMeter';
@@ -1349,8 +1350,12 @@ export class PlayfieldRenderer {
       grade: (time) => liveGrade(statsAt(stats, time), mods.some((m) => m === 'HD' || m === 'FL')),
       mods,
     } : null;
-    const rivals = g.leaderboard || this.online?.rivals.length ? (this.online?.rivals.length ? this.online.rivals : parseRivals(g.rivals)) : null;
+    const fromMap = g.leaderboardMetric === 'score' && this.online?.scoreRivals?.length ? this.online.scoreRivals : this.online?.rivals;
+    const rivals = g.leaderboard || fromMap?.length ? (fromMap?.length ? fromMap : parseRivals(g.rivals)) : null;
     const me = { name: this.online?.playerName ?? this.results?.player ?? 'Tú', avatar: this.online?.playerAvatar };
+    // Los dedos ocupan el lado derecho del campo; el marcador pasa al izquierdo.
+    // Se asigna (no se acumula): sumarlo en cada fotograma lo sacaba de la pantalla.
+    this.videoHud.boardView.x = this.fingers ? -980 : 0;
     // Con el overlay, la tabla baja para dejar sitio a la gráfica.
     this.videoHud.boardView.y = g.videoOverlay ? 200 : 0;
     this.videoHud.cpol = g.videoOverlay;
@@ -1404,6 +1409,7 @@ export class PlayfieldRenderer {
   }
 
   setBackground(texture: Texture | null): void {
+    this.bgAccent = texture ? accentFrom(texture.source.resource) : null;
     this.resultsScreen.setBackground(texture);
     if (!texture) {
       this.bg.visible = false;
@@ -1476,11 +1482,11 @@ export class PlayfieldRenderer {
     this.applyHudOptions(t);
     this.drawSection(t);
     this.arrangeHud();
-    // Los dedos ocupan el lado derecho del campo; el marcador pasa al izquierdo.
-    this.videoHud.boardView.x += this.fingers ? -980 : 0;
   }
 
   /** El overlay del video sustituye a los contadores de la skin. */
+  private bgAccent: number | null = null;
+
   private drawOverlay(t: number): void {
     const g = this.gameplay;
     const map = this.map;
@@ -1520,6 +1526,8 @@ export class PlayfieldRenderer {
       pp: this.ppSeries ? (time) => this.ppSeries!.at(time) : null,
       maxPp: this.maxPpSeries ? (time) => this.maxPpSeries!.at(time) : null,
       maxCombo: snap?.maxCombo ?? 0,
+      hpStyle: g.cpolHpStyle,
+      accent: g.cpolColor === 'auto' ? this.bgAccent : /^#[0-9a-f]{6}$/i.test(g.cpolColor) ? parseInt(g.cpolColor.slice(1), 16) : null,
       hp: stats ? healthBarState(stats, t, rate, map.breaks).fill : 1,
       counts: (time) => {
         const at = stats ? statsAt(stats, time) : null;
