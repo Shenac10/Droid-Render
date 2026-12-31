@@ -79,7 +79,12 @@ export class HitErrorMeter {
       }
     }
     const width = meterWidth(w), mid = width / 2, y = METER_HEIGHT / 2;
-    this.view.alpha = hold ? 1 : s.alpha * breakAlpha;
+    const lastHit = hits.length ? hits[hits.length - 1]!.time : -Infinity;
+    const lastBreakEnd = breaks.reduce((latest, b) => b.end <= t ? Math.max(latest, b.end) : latest, -Infinity);
+    const afterBreakIdle = (t - lastBreakEnd) / rate;
+    const afterBreakAlpha = afterBreakIdle <= 4000 ? 1 : 1 - Math.min(1, (afterBreakIdle - 4000) / 1000) ** 2;
+    const idleAlpha = lastBreakEnd > lastHit ? afterBreakAlpha : s.alpha;
+    this.view.alpha = hold ? 1 : idleAlpha * breakAlpha;
     this.base.clear();
     [w.h50, w.h100, w.h300].forEach((ms, i) => {
       this.base.rect(mid - ms * UNIT, y - BAR / 2, ms * UNIT * 2, BAR).fill(COLORS[2 - i]!);
