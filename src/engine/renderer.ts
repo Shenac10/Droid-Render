@@ -1414,7 +1414,6 @@ export class PlayfieldRenderer {
   setScene(map: Beatmap, track: CursorTrack, fingers: FingerTrack | null = null, fx: ModEffects | null = null): void {
     this.clearViews();
     this.map = map;
-    this.curve = null;
     this.track = track;
     this.fingers = fingers;
     this.applyFieldZoom();
