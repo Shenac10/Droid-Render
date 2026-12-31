@@ -81,7 +81,7 @@ export class RollingText extends Container {
 
 class RowView extends Container {
   readonly bg = new Graphics();
-  readonly rank = text(13, '700');
+  readonly rank = new Text({ text: '', style: { fontFamily: 'Space Grotesk, sans-serif', fontSize: 13, fontWeight: '700', fill: 0xffffff }, resolution: 2 });
   readonly avatar = new Sprite(Texture.EMPTY);
   readonly placeholder = new Placeholder(27);
   readonly gradeText = new Text({ text: '', style: { fontFamily: 'Space Grotesk, sans-serif', fontSize: 15, fontWeight: '700', fill: 0xffffff }, resolution: 2 });
