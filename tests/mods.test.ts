@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseBeatmap } from '../src/beatmap/parser';
 import { parseEdr, type Mod } from '../src/replay/odr';
-import { applyModsToMap, computeModEffects, flashlightRadius, hiddenAlpha } from '../src/replay/mods';
+import { applyModsToMap, computeModEffects, hiddenAlpha } from '../src/replay/mods';
 import { buildJudgments } from '../src/replay/judgments';
 import { demoBeatmapText } from '../src/demo';
 
@@ -126,8 +126,4 @@ describe('applyModsToMap / HD / FL', () => {
     expect(hiddenAlpha(1000 - 0.2 * pre, 1000, pre)).toBe(0);
   });
 
-  it('FL: la luz se reduce con el combo', () => {
-    expect(flashlightRadius(0)).toBeGreaterThan(flashlightRadius(100));
-    expect(flashlightRadius(100)).toBeGreaterThan(flashlightRadius(200));
-  });
 });

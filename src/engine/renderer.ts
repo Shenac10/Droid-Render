@@ -18,7 +18,8 @@ import { fieldZoom } from './fieldZoom';
 import { neededRotations, sampleSteps, spinnerProgress, spinnerTurns, SPINNER_STEP_MS } from './spinnerProgress';
 import type { CursorTrack, FingerTrack } from '../replay/types';
 import { judgementNames, recentEvents, stateAt, type JudgmentEvent } from '../replay/judgments';
-import { computeModEffects, flashlightRadius, hiddenAlpha, type ModEffects } from '../replay/mods';
+import { flashlightPath, flashlightScale } from './flashlight';
+import { computeModEffects, hiddenAlpha, type ModEffects } from '../replay/mods';
 import { defaultSkinConfig } from './skin';
 import { sliderBodyGeometry, danserSliderLayers, sliderBodyLayers, sliderBorderColorFor } from './sliderBody';
 import { sliderTickPosition } from './sliderTicks';
@@ -1097,7 +1098,11 @@ export class PlayfieldRenderer {
   private radius = 36;
   private fx: ModEffects | null = null;
   private skin: DroidSkin | null = null;
-  private readonly dark = new Graphics();
+  private readonly dark = new Container();
+  private readonly lightAround = new Graphics();
+  private readonly lightDim = new Graphics();
+  private lightHole: Sprite | null = null;
+  private lightPath: ((t: number) => { x: number; y: number }) | null = null;
   private judgments: JudgmentEvent[] | null = null;
   private readonly popups = new Container();
   private timing: { time: number; error: number }[] = [];
@@ -1207,6 +1212,7 @@ export class PlayfieldRenderer {
     this.urText.visible = false;
     this.avgOffsetText.visible = false;
     this.dark.visible = false;
+    this.buildFlashlight();
     app.stage.addChild(this.bg, this.field, this.dark, this.skinOverlay, this.hud, this.cursorLayer, this.resultsScreen.view, this.overlay.screen);
   }
 
@@ -1456,12 +1462,13 @@ export class PlayfieldRenderer {
     this.approachScaleRatio = eff.approachScaleRatio;
     this.radius = eff.radius * this.gameplay.hitCircleScale;
     this.dark.visible = eff.flashlight;
-    this.dark.clear();
+    this.lightPath = null;
   }
 
   /** Activa (o desactiva con null) el HUD y los juicios calculados desde un replay. */
   setJudgments(events: JudgmentEvent[] | null): void {
     this.judgments = events;
+    this.lightPath = null;
     this.clearViews();
     this.comboText.visible = events !== null;
     this.comboDigits.visible = false;
@@ -2328,15 +2335,59 @@ export class PlayfieldRenderer {
     app.renderer.render({ container: output, clear: true });
   }
 
+  /** Capa de FL: textura con un único hueco, el negro de alrededor y el atenuado de sliders. */
+  private buildFlashlight(): void {
+    const half = 320;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = half * 2;
+    const c = canvas.getContext('2d')!;
+    const g = c.createRadialGradient(half, half, 0, half, half, 272);
+    // Perfil del borde de flashlight_cursor.png de osu!droid.
+    for (const [r, a] of [[0, 0], [234, 0], [252, 0.1], [258, 0.3], [264, 0.71], [270, 1]] as const) g.addColorStop(r / 272, `rgba(0,0,0,${a})`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, half * 2, half * 2);
+    this.lightHole = new Sprite(Texture.from(canvas));
+    this.lightHole.anchor.set(0.5);
+    this.dark.addChild(this.lightAround, this.lightHole, this.lightDim);
+    this.lightDim.rect(0, 0, VIEW_W, VIEW_H).fill({ color: 0x000000 });
+    this.lightDim.alpha = 0;
+  }
+
   private drawFlashlight(t: number): void {
-    const g = this.dark;
-    g.clear();
-    if (!this.fx?.flashlight) return;
-    const pts: { x: number; y: number }[] = this.fingers ? this.fingers.activeAt(t) : [];
-    if (pts.length === 0 && this.track) pts.push(this.track.cursorAt(t)); // sin dedo: la luz queda en la última posición
-    g.rect(0, 0, VIEW_W, VIEW_H).fill({ color: 0x000000, alpha: 1 });
-    const r = flashlightRadius(this.judgments ? stateAt(this.judgments, t).combo : 0) * this.fieldScale;
-    for (const p of pts) g.circle(this.field.x + p.x * this.fieldScale, this.field.y + p.y * this.fieldScale, r).cut();
+    const map = this.map;
+    if (!this.fx?.flashlight || !map || !this.lightHole) return;
+    const settings = this.fx.flashlightSettings;
+    this.lightPath ??= this.fingers
+      ? flashlightPath(this.fingers.events, (this.judgments ?? []).filter((e) => map.hitObjects[e.index]?.kind !== 'spinner'), settings.followDelay)
+      : null;
+    const p = this.lightPath ? this.lightPath(t) : this.track?.cursorAt(t) ?? { x: 256, y: 192 };
+    const last = map.hitObjects[map.hitObjects.length - 1];
+    const end = last ? last.endTime : Infinity;
+    const scale = flashlightScale(t, this.judgments ? stateAt(this.judgments, t).combo : 0, map.breaks, end, settings.size, settings.comboBased);
+    const x = Math.max(0, Math.min(VIEW_W, this.field.x + p.x * this.fieldScale));
+    const y = Math.max(0, Math.min(VIEW_H, this.field.y + p.y * this.fieldScale));
+    this.lightHole.position.set(x, y);
+    this.lightHole.scale.set(scale);
+    // Negro fuera del cuadrado de la textura (solapa 1 px para no dejar rendijas).
+    const h = 320 * scale - 1;
+    const top = Math.max(0, y - h), bottom = Math.min(VIEW_H, y + h);
+    const around = this.lightAround.clear();
+    const rect = (rx: number, ry: number, w: number, height: number) => { if (w > 0 && height > 0) around.rect(rx, ry, w, height).fill({ color: 0x000000 }); };
+    rect(0, 0, VIEW_W, y - h);
+    rect(0, y + h, VIEW_W, VIEW_H - y - h);
+    rect(0, top, x - h, bottom - top);
+    rect(x + h, top, VIEW_W - x - h, bottom - top);
+    // FlashLightDimLayerSprite: 80 % de negro mientras se sigue un slider (transición de 50 ms).
+    const tracked = (time: number): boolean => map.hitObjects.some((o) => {
+      if (o.kind !== 'slider' || time < o.time || time > o.endTime) return false;
+      const u = (time - o.time) / o.slideDuration;
+      const i = Math.min(o.slides - 1, Math.floor(u));
+      const ball = o.path.positionAt(i % 2 === 1 ? 1 - (u - i) : u - i);
+      const cursor = this.fingers ? null : this.track?.cursorAt(time);
+      const touches: { x: number; y: number }[] = this.fingers ? this.fingers.activeAt(time) : cursor?.down ? [cursor] : [];
+      return touches.some((f) => (f.x - ball.x) ** 2 + (f.y - ball.y) ** 2 <= (this.radius * 2.4) ** 2);
+    });
+    this.lightDim.alpha = 0.8 * [0, 10, 20, 30, 40].filter((ago) => tracked(t - ago)).length / 5;
   }
 
   private drawDanserCursor(t: number): void {

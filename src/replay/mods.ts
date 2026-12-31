@@ -13,6 +13,8 @@ export interface ModEffects {
   rate: number;
   hidden: boolean;
   flashlight: boolean;
+  /** Ajustes de ModFlashlight (valores por defecto de osu!droid). */
+  flashlightSettings: { followDelay: number; size: number; comboBased: boolean };
   /** HR: el beatmap se voltea verticalmente (y -> 384 - y). */
   flip: boolean;
   precise: boolean;
@@ -85,6 +87,14 @@ function forced(mods: Mod[], names: string[]): number | undefined {
   return undefined;
 }
 
+function flashlightSettings(fl: Mod | undefined): ModEffects['flashlightSettings'] {
+  const num = (key: string, fallback: number): number => {
+    const v = fl?.settings?.[key];
+    return typeof v === 'number' ? v : fallback;
+  };
+  return { followDelay: num('areaFollowDelay', 0.12), size: num('sizeMultiplier', 1), comboBased: fl?.settings?.comboBasedSize !== false };
+}
+
 export function computeModEffects(diff: Difficulty, mods: Mod[]): ModEffects {
   const has = (a: string): boolean => mods.some((m) => m.acronym === a);
   const rate = replayRate(mods);
@@ -135,6 +145,7 @@ export function computeModEffects(diff: Difficulty, mods: Mod[]): ModEffects {
     rate,
     hidden: has('HD'),
     flashlight: has('FL'),
+    flashlightSettings: flashlightSettings(mods.find((m) => m.acronym === 'FL')),
     flip: has('HR'),
     precise,
     radius: droidRadius(cs, has),
@@ -170,10 +181,4 @@ export function hiddenAlpha(t: number, objectTime: number, preempt: number): num
   const a = Math.min(1, Math.max(0, (t - start) / fadeIn));
   const b = 1 - Math.min(1, Math.max(0, (t - (start + fadeIn)) / fadeOut));
   return a * b;
-}
-
-/** Radio (osu!pixels) de la luz de FL según el combo; aproximado (valores tipo lazer, sin verificar en droid). */
-export function flashlightRadius(combo: number): number {
-  const base = 180;
-  return combo >= 200 ? base * 0.8 : combo >= 100 ? base * 0.9 : base;
 }

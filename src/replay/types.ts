@@ -141,6 +141,11 @@ export class FingerTrack {
     this.presses = this.fingers.map((evs) => evs.filter((e) => e.type === 'down').map((e) => e.time));
   }
 
+  /** Eventos de cada dedo, ordenados por tiempo. */
+  get events(): readonly (readonly FingerEvent[])[] {
+    return this.fingers;
+  }
+
   get count(): number {
     return this.fingers.length;
   }
