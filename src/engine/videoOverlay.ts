@@ -4,7 +4,6 @@
  * contenedor propio para poder moverla por separado. Todo sale del tiempo de beatmap.
  */
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
-import type { StrainGraph } from '../replay/strain';
 import type { FingerTrack } from '../replay/types';
 import { transition } from './rollingDigits';
 import { fitText, Placeholder, RollingText } from './videoHud';
@@ -24,9 +23,8 @@ export interface OverlayState {
   /** La franja final se quita cuando entran los resultados. */
   resultsAt: number | null;
   map: MapStats;
-  /** Densidad de movimiento por tramo, 0–1. */
-  curve: readonly number[];
-  strain: StrainGraph | null;
+  /** Las mismas curvas speed, aim y reading que la gráfica «Strain», 0–1. */
+  skills: readonly [number[], number[], number[]];
   marks: readonly { time: number; grade: string }[];
   avatar: Texture | null; flag: Texture | null; player: string;
   countryRank: number | null; globalRank: number | null;
@@ -234,20 +232,19 @@ class Graph extends Container {
     if (!s.show.graph) return;
     const X = 10, W = 199, BASE = 242, H = 100;
     const progress = clamp01((t - s.first) / Math.max(1, s.last - s.first));
-    // Sin strain (mapa no compatible) se muestra la densidad como velocidad.
-    const data = s.strain ?? { aim: [], speed: s.curve, reading: [] };
-    const area = (v: readonly number[], color: number, alpha: number, line = false): void => {
+    const [speed, aim, reading] = s.skills;
+    const area = (v: readonly number[], color: number, alpha: number, line?: number): void => {
       if (v.length < 2) return;
       const pts = v.flatMap((y, i) => [X + (i / (v.length - 1)) * W, BASE - y * H]);
       g.poly([X, BASE, ...pts, X + W, BASE]).fill({ color, alpha });
-      if (!line) return;
+      if (line === undefined) return;
       g.moveTo(pts[0]!, pts[1]!);
       for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i]!, pts[i + 1]!);
-      g.stroke({ width: 1, color: 0xe03030, alpha: 0.9 });
+      g.stroke({ width: 1, color: line, alpha: 0.9 });
     };
-    area(data.speed, 0xffffff, 0.95);
-    area(data.aim, 0xa8e08a, 0.45);
-    area(data.reading, 0xe0645a, 0.5, true);
+    area(speed, 0xffffff, 0.95);
+    area(aim, 0xa8e08a, 0.45, 0x6fd24a);
+    area(reading, 0xe0645a, 0.5, 0xe03030);
     // Lo que falta por jugar queda oscurecido.
     g.rect(X + W * progress, BASE - H - 2, W * (1 - progress), H + 2).fill({ color: 0x000000, alpha: 0.65 });
     [0xa8e08a, 0xffffff, 0xff1010].forEach((color, i) => g.roundRect([12, 70, 138][i]!, 250, 15, 8, 3).fill(color));

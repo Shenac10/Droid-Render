@@ -675,3 +675,23 @@ Pendiente: probar con un replay real. Retomar: `npm ci && npm test && npm run bu
 - HUD: cada pieza del overlay se mueve, agranda, transparenta u oculta; en Colab la vista previa envía los cambios a las opciones.
 - UR y conteos con dígitos rodantes. Iconos de mods de DroidCard. Fotos redondas (inicial si no hay). Ranking nacional y global del jugador.
 - Probado con APIs simuladas: falta comprobar fotos y rankings en Colab real.
+
+## Paso 55 — Gráfica, animaciones danser, slider std pc e interfaz
+
+Hecho:
+- La «Gráfica» (cpol) usa las mismas curvas speed/aim/reading que «Strain» (`skillCurves`, aproximadas), con el mismo ancho y diseño. El strain real (`replay/strain.ts`) ya no se calcula al cargar.
+- Animaciones danser: sin doble fundido en la cabeza del slider, número fuera en 60 ms, flecha de reversa con expansión, follow circle al perder/recuperar, ticks como `initSnake` (y con su escala de pieza), bola girando según el camino, autoplay sin cabezas pegadas.
+- «Estilo std pc»: cuerpo con el color de combo o `sliderBodyColor`, borde `sliderBorderColor` si existe, `sliderBodyBaseAlpha` (reglas de SliderBody de osu!droid).
+- Interfaz: archivos como botones, arrastrar y soltar, opciones por grupos con buscador, menú de exportar, barra de reproducción abajo, Espacio = play/pausa.
+
+Pruebas: typecheck, build y capturas en Chrome headless (escritorio y móvil). 1 prueba ya fallaba antes (`hud.test.ts`, barra de error).
+
+Pendiente: probar con una skin real y exportar un MP4 completo.
+
+## Paso 56 — Spinner y círculos danser
+
+Hecho:
+- Spinner (clásico, moderno y sin skin): giro acumulado e interpolado, fundidos y aro de aproximación según danser u osu!droid, sin aro con HD, velocidades de capas de cada cliente, RPM estable, `spinner-spin` y `spinner-clear` con sus curvas; autoplay marca «clear».
+- Círculos (danser): approach circles por encima de todos los objetos, número sin crecer al golpear (skins ≥ 2.0) y golpe a 1,8 en skins < 2.0; los golpes tardíos ya no se cortan.
+
+Pruebas: typecheck, build y capturas en Chrome headless con un spinner y skins sintéticos. Falta probar con una skin real.

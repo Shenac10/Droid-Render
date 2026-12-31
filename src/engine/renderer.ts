@@ -1,5 +1,5 @@
 import { VideoOverlay, type MapStats } from './videoOverlay';
-import { strainCurve } from './extras';
+import { skillCurves } from './extras';
 import { applyMove, keepInside, parseMoves, type HudElement, type HudMoves } from './hudPositions';
 import { HitErrorMeter, METER_HEIGHT, METER_SCALE, meterWidth } from './hitErrorMeter';
 import { bpmAt, COLOR_METER_WIDTH, drawColorMeter, drawPie, notesPerSecond, StatCounter, tapsPerSecond } from './droidHud';
@@ -13,7 +13,7 @@ import { ExtraHud } from './extraHud';
 import { Application, Container, Graphics, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
 import type { Beatmap, Circle, HitObject, Slider, Spinner } from '../beatmap/types';
 import { fieldZoom } from './fieldZoom';
-import { neededRotations, spinnerProgress, SPINNER_STEP_MS } from './spinnerProgress';
+import { neededRotations, sampleSteps, spinnerProgress, spinnerTurns, SPINNER_STEP_MS } from './spinnerProgress';
 import type { CursorTrack, FingerTrack } from '../replay/types';
 import { judgementNames, recentEvents, stateAt, type JudgmentEvent } from '../replay/judgments';
 import { computeModEffects, flashlightRadius, hiddenAlpha, type ModEffects } from '../replay/mods';
@@ -32,7 +32,7 @@ import { parseRivals } from './extras';
 import { healthBarState } from './healthBar';
 import { HudFont, digitCellWidths } from './hudFont';
 import { applyPieceScale, comboNumberText, layoutComboNumber, pieceScale } from './comboNumber';
-import { danserArrowScale, danserCircle, danserFollow, danserFollowPoints, danserJudgement } from './danserStyle';
+import { danserCircle, danserFollowPoints, danserFollowState, danserJudgement, danserReverse, danserTick } from './danserStyle';
 import { Intro, beatAt } from './intro';
 import { backgroundAlpha, cursorAlpha, gameAlpha, hudAlpha, logoAlpha, parallaxOffset, resultsAlpha, warningAlpha, warningWindow, PARALLAX_AMOUNT, type Timeline } from './danserTimeline';
 import { ResultsScreen } from './resultsScreen';
@@ -62,8 +62,7 @@ const HIT_FADE_MS = 240;
 const MISS_FADE_MS = 100;
 type Judge = { time: number; hit: boolean; missFadeFrom?: number };
 const SLIDER_FADE_OUT_MS = 220;
-const OBJECT_LINGER_MS = 400;
-const SPINNER_RPM_SAMPLE_MS = 40;
+const OBJECT_LINGER_MS = 600; // un golpe tardío + 240 ms de salida
 /** `spinner-clear`: aparece en 250 ms al completar, como en osu!droid. */
 const SPINNER_CLEAR_MS = 250;
 
@@ -182,6 +181,9 @@ const rainbowAt = (t: number): number => hsv(4 * Math.floor(t / 500));
 const dimmed = (color: number, gray: number): number =>
   [16, 8, 0].reduce((v, shift) => (v << 8) | Math.round((((color >> shift) & 255) * (gray & 255)) / 255), 0);
 
+/** `skin.GetInfo().Version < 2` de danser. */
+const isLegacySkin = (skin: DroidSkin | null): boolean => Number(skin?.config.version) < 2;
+
 class CircleView implements View {
   readonly container = new Container();
   /** Ajustes del cliente (`dimHitObjects`); los fija `createView`. */
@@ -192,6 +194,7 @@ class CircleView implements View {
   private circleSprite: Sprite | null = null;
   private overlaySprite: Sprite | null = null;
   private approachBaseScale = 1;
+  get approachView(): Graphics | Sprite { return this.approach; }
   /** Juicio del replay: al producirse, la pieza se retira (GameplayHitCircle.removeFromScene). */
   judge: Judge | null = null;
   private numberView: Container | null = null;
@@ -238,12 +241,12 @@ class CircleView implements View {
     }
     const judge = this.judge;
     if (this.gameplay.animationStyle === 'danser') {
-      const s = danserCircle(t, { time: o.time, preempt: this.preempt, fadeIn: this.fadeIn, hidden: this.hidden, judge });
+      const s = danserCircle(t, { time: o.time, preempt: this.preempt, fadeIn: this.fadeIn, hidden: this.hidden, judge, legacy: isLegacySkin(this.skin) });
       this.body.tint = 0xffffff;
       this.container.alpha = 1;
       this.body.alpha = s.alpha;
       this.body.scale.set(s.scale);
-      if (this.numberView) this.numberView.alpha = s.numberAlpha;
+      if (this.numberView) { this.numberView.alpha = s.numberAlpha; this.numberView.scale.set(isLegacySkin(this.skin) ? 1 : 1 / s.scale); }
       this.approach.visible = s.approachAlpha > 0;
       this.approach.alpha = s.approachAlpha;
       this.approach.scale.set(this.approachBaseScale * (1 + (s.approachScale - 1) * this.approachScaleRatio));
@@ -319,11 +322,14 @@ class SliderView implements View {
   private layersFor: ((style: GameplayConfig['sliderStyle'], color: number) => ReturnType<typeof sliderBodyLayers>) | null = null;
   private readonly endBase: { x: number; y: number };
   private readonly tickLayer = new Container();
-  private readonly tickViews: { sprite: Sprite | Graphics; time: number }[] = [];
+  private readonly tickViews: { sprite: Sprite | Graphics; time: number; scale: number }[] = [];
+  private headNumber: Container | null = null;
+  private arrowEndRotation = 0;
   private readonly skin: DroidSkin | null;
   private headSprite: Sprite | null = null;
   private headOverlaySprite: Sprite | null = null;
   private ballSprite: Sprite | null = null;
+  private ballView: Container | null = null;
   private followSprite: Sprite | null = null;
   private endCap: Container | null = null;
   private endCapSprite: Sprite | null = null;
@@ -359,7 +365,7 @@ class SliderView implements View {
       const bodyShape = new Container();
       const cfg = skin?.config ?? defaultSkinConfig();
       this.baseColor = color;
-      this.layersFor = (style, bodyColor) => (style === 'video' ? videoSliderLayers(r, bodyColor)
+      this.layersFor = (style, bodyColor) => (style === 'video' ? videoSliderLayers(r, bodyColor, cfg)
         : style === 'danser' ? danserSliderLayers(r, bodyColor) : sliderBodyLayers(cfg, r, o.pixelLength, bodyColor, borderColor));
       const bodyLayers = this.layersFor(bodyOnlyStdPc ? 'video' : 'skin', color);
 
@@ -425,7 +431,7 @@ class SliderView implements View {
       sprite.position.set(point.x, point.y);
       sprite.alpha = 0;
       this.tickLayer.addChild(sprite);
-      this.tickViews.push({ sprite, time: tickTime });
+      this.tickViews.push({ sprite, time: tickTime, scale: sprite.scale.x });
     }
 
     this.head.position.set(o.pos.x, o.pos.y);
@@ -433,7 +439,8 @@ class SliderView implements View {
     const overlayTexture = skin?.texture('sliderstartcircleoverlay') ?? skin?.texture('hitcircleoverlay');
     if (circleTexture) { const sp = new Sprite(circleTexture); sp.anchor.set(0.5); applyPieceScale(sp, r); sp.tint = color; this.headSprite = sp; this.head.addChild(sp); if (overlayTexture && skin?.config.hitCircleOverlayAboveNumber === false) { const overlay = new Sprite(overlayTexture); overlay.anchor.set(0.5); applyPieceScale(overlay, r); this.headOverlaySprite = overlay; this.head.addChild(overlay); } }
     else this.head.addChild(makeDisc(color, r));
-    this.head.addChild(makeNumber(o.comboNumber, r, skin));
+    this.headNumber = makeNumber(o.comboNumber, r, skin);
+    this.head.addChild(this.headNumber);
     if (circleTexture && overlayTexture && skin?.config.hitCircleOverlayAboveNumber !== false) { const overlay = new Sprite(overlayTexture); overlay.anchor.set(0.5); applyPieceScale(overlay, r); this.headOverlaySprite = overlay; this.head.addChild(overlay); }
     const approachTexture = skin?.texture('approachcircle');
     if (approachTexture) { const sp = new Sprite(approachTexture); sp.anchor.set(0.5); fitSprite(sp, approachTexture, r * 2); sp.tint = color; this.approachBaseScale = sp.scale.x; this.approach = sp; }
@@ -473,6 +480,7 @@ class SliderView implements View {
     }
     else { this.followRing.circle(0, 0, r * 2.4).stroke({ width: r * 0.12, color: 0xffffff, alpha: 0.55 }); this.ball.addChild(this.followRing); }
     this.ball.addChild(ballG);
+    this.ballView = ballG;
     // The follow ring is a contact indicator, not a permanent slider decoration.
     if (this.followSprite) this.followSprite.visible = false;
     else this.followRing.visible = false;
@@ -480,7 +488,7 @@ class SliderView implements View {
 
     this.arrowEnd = o.slides > 1 ? this.makeArrow(1, r, skin) : null;
     this.arrowStart = o.slides > 2 ? this.makeArrow(0, r, skin) : null;
-    if (this.arrowEnd) this.arrowEndBaseScale = this.arrowEnd.scale.x;
+    if (this.arrowEnd) { this.arrowEndBaseScale = this.arrowEnd.scale.x; this.arrowEndRotation = this.arrowEnd.rotation; }
     if (this.arrowStart) this.arrowStartBaseScale = this.arrowStart.scale.x;
 
     this.endBase = { x: this.endCap?.position.x ?? 0, y: this.endCap?.position.y ?? 0 };
@@ -531,7 +539,10 @@ class SliderView implements View {
     });
   }
 
+  get approachView(): Graphics | Sprite { return this.approach; }
+
   destroy(): void {
+    if (!this.approach.destroyed) this.approach.destroy();
     this.container.destroy({ children: true });
     this.bodyRasterRoot?.destroy({ children: true });
     this.bodyRasterRoot = null;
@@ -611,7 +622,7 @@ class SliderView implements View {
         : clamp01((t - tick.time) / 150);
       const eased = 1 - Math.pow(1 - appear, 3);
       tick.sprite.alpha = appear * (1 - fadeOut);
-      tick.sprite.scale.set(0.5 + 0.5 * eased);
+      tick.sprite.scale.set(tick.scale * (0.5 + 0.5 * eased));
     }
 
     if (this.hidden) {
@@ -668,10 +679,11 @@ class SliderView implements View {
 
     const danser = this.gameplay.animationStyle === 'danser';
     if (danser) {
-      const s = danserCircle(t, { time: o.time, preempt: this.preempt, fadeIn: this.fadeIn, hidden: this.hidden, judge: this.judge });
+      const s = danserCircle(t, { time: o.time, preempt: this.preempt, fadeIn: this.fadeIn, hidden: this.hidden, judge: this.judge, legacy: isLegacySkin(this.skin) });
       for (const view of [this.head, this.bodyG, this.endCap, this.arrowEnd]) if (view) view.tint = 0xffffff;
       this.head.alpha = s.alpha;
       this.head.scale.set(s.scale);
+      if (this.headNumber) { this.headNumber.alpha = s.numberAlpha; this.headNumber.scale.set(isLegacySkin(this.skin) ? 1 : 1 / s.scale); }
       this.approach.visible = s.approachAlpha > 0;
       this.approach.alpha = s.approachAlpha;
       this.approach.scale.set(this.approachBaseScale * (1 + (s.approachScale - 1) * this.approachScaleRatio));
@@ -701,6 +713,7 @@ class SliderView implements View {
       }
       if (this.followSprite) {
         this.followSprite.scale.set(this.followBaseScale * (1 + 0.22 * tickPulse));
+        this.followSprite.alpha = 1;
         this.followSprite.visible = followed;
       } else {
         this.followRing.scale.set(1 + 0.22 * tickPulse);
@@ -729,34 +742,95 @@ class SliderView implements View {
         ? Math.sin(Math.PI * (1 - untilReverse / 220)) : 0;
       this.arrowStart.scale.set(this.arrowStartBaseScale * (1 + 0.12 * pulse));
     }
-    if (danser) {
-      const arrow = danserArrowScale(t - (o.time - this.preempt));
-      this.arrowEnd?.scale.set(this.arrowEndBaseScale * arrow);
-      this.arrowStart?.scale.set(this.arrowStartBaseScale * arrow);
-      // Follow circle de danser: visible mientras el dedo sigue la bola, y 200 ms de salida.
-      const end = o.path.positionAt(o.slides % 2);
-      const followed = sliding
-        ? this.cursorIsFollowing(t, this.ball.position.x, this.ball.position.y, this.followRadius)
-        : t > o.endTime && t < o.endTime + 200 && this.cursorIsFollowing(o.endTime, end.x, end.y, this.followRadius);
-      const f = danserFollow(t, o.time, o.endTime, this.tickViews.map((tick) => tick.time));
-      const view = this.followSprite ?? this.followRing;
-      // El follow circle cuelga de la bola: al terminar, la bola sigue «visible» sin su sprite.
-      if (!sliding && followed) {
-        this.ball.visible = true;
-        this.ball.position.set(end.x, end.y);
-        if (this.ballSprite) this.ballSprite.visible = false;
-      } else if (this.ballSprite) this.ballSprite.visible = true;
-      view.visible = followed;
-      view.alpha = f.alpha;
-      view.scale.set((this.followSprite ? this.followBaseScale : 1) * f.scale);
+    if (danser) this.animateDanser(t, snakeIn, snakeOut);
+    else {
+      if (this.ballView) this.ballView.visible = true;
+      if (this.ballSprite) this.ballSprite.rotation = 0;
+    }
+  }
+
+  /** Posición de la bola en `t`, limitada a la duración del slider. */
+  private ballAt(t: number): { x: number; y: number; progress: number; reversed: boolean } {
+    const o = this.o;
+    const u = clamp01((t - o.time) / Math.max(1, o.endTime - o.time)) * o.slides;
+    const index = Math.min(o.slides - 1, Math.floor(u));
+    const reversed = index % 2 === 1;
+    const progress = reversed ? 1 - (u - index) : u - index;
+    return { ...o.path.positionAt(progress), progress, reversed };
+  }
+
+  /** Cuerpo, extremos, flechas, ticks, bola y follow circle como danser (cada pieza con su propio fundido). */
+  private animateDanser(t: number, snakeIn: number, snakeOut: boolean): void {
+    const o = this.o;
+    const start = o.time - this.preempt;
+    const fadeIn = clamp01((t - start) / Math.max(1, this.fadeIn));
+    const out = clamp01((t - o.endTime) / HIT_FADE_MS);
+    const hit = this.judge?.hit ?? true;
+    this.container.alpha = 1;
+    if (!this.hidden) this.bodyG.alpha = fadeIn * (snakeOut && t > o.endTime ? 0 : 1 - out);
+    this.tickLayer.alpha = 1;
+
+    if (this.endCap) {
+      const popping = hit && !this.hidden && t >= o.endTime;
+      this.endCap.alpha = this.hidden ? this.bodyG.alpha : fadeIn * (1 - out);
+      this.endCap.scale.set(popping ? 1 + 0.4 * (1 - (1 - out) ** 2) : 1);
+    }
+
+    for (const [arrow, atEnd, base] of [[this.arrowEnd, true, this.arrowEndBaseScale], [this.arrowStart, false, this.arrowStartBaseScale]] as const) {
+      if (!arrow) continue;
+      const state = danserReverse(t, { time: o.time, span: o.slideDuration, slides: o.slides, preempt: this.preempt, atEnd, hit });
+      arrow.visible = !!state;
+      if (!state) continue;
+      arrow.alpha = state.alpha * (this.hidden ? this.bodyG.alpha : 1);
+      arrow.scale.set(base * state.scale);
+    }
+    // Durante el snaking la flecha mira según la tangente del extremo visible.
+    if (this.arrowEnd) {
+      this.arrowEnd.rotation = this.arrowEndRotation;
+      if (snakeIn < 1) {
+        const tip = o.path.positionAt(snakeIn);
+        const back = o.path.positionAt(Math.max(0, snakeIn - 12 / Math.max(1, o.path.length)));
+        if (tip.x !== back.x || tip.y !== back.y) this.arrowEnd.rotation = Math.atan2(back.y - tip.y, back.x - tip.x);
+      }
+    }
+
+    for (const tick of this.tickViews) {
+      const state = danserTick(t, { tick: tick.time, time: o.time, span: o.slideDuration, preempt: this.preempt, hidden: this.hidden });
+      tick.sprite.alpha = state.alpha;
+      tick.sprite.scale.set(tick.scale * state.scale);
+    }
+
+    const sliding = t >= o.time && t <= o.endTime;
+    const ball = this.ballAt(t);
+    const view = this.followSprite ?? this.followRing;
+    const follow = danserFollowState(t, o.time, o.endTime, this.tickViews.map((tick) => tick.time), (time) => {
+      const p = this.ballAt(time);
+      return this.cursorIsFollowing(time, p.x, p.y, this.followRadius);
+    });
+    view.visible = follow.alpha > 0;
+    view.alpha = follow.alpha;
+    view.scale.set((this.followSprite ? this.followBaseScale : 1) * follow.scale);
+    // El follow circle cuelga de la bola: en la salida, la bola sigue «visible» sin su sprite.
+    this.ball.visible = sliding || view.visible;
+    this.ball.position.set(ball.x, ball.y);
+    if (this.ballView) this.ballView.visible = sliding;
+    if (this.ballSprite) {
+      const e = 2 / Math.max(1, o.path.length);
+      const a = o.path.positionAt(Math.max(0, ball.progress - e)), b = o.path.positionAt(Math.min(1, ball.progress + e));
+      const flip = ball.reversed && this.skin?.config.sliderBallFlip !== false;
+      this.ballSprite.rotation = Math.atan2(b.y - a.y, b.x - a.x) + (ball.reversed && !flip ? Math.PI : 0);
+      this.ballSprite.scale.x = this.ballBaseScaleX * (flip ? -1 : 1);
     }
   }
 }
 
 class SpinnerView implements View {
   readonly container = new Container();
+  gameplay: GameplayConfig = gameplayConfig();
+  hidden = false;
+  private turns: number[] | null = null;
   private readonly effectLayer = new Container();
-  private readonly rotatingLayers: { sprite: Sprite; speed: number; role: 'glow' | 'middle' | 'rotating' }[] = [];
+  private readonly rotatingLayers: { sprite: Sprite; speed: readonly [number, number]; role: 'glow' | 'middle' | 'rotating' }[] = [];
   private readonly ring: Graphics | Sprite;
   private readonly approach: Graphics | Sprite;
   private readonly background: Sprite | null;
@@ -769,6 +843,7 @@ class SpinnerView implements View {
   private readonly modern: boolean;
   private readonly metreMask = new Graphics();
   private progressSteps: number[] | null = null;
+  private core: Graphics | null = null;
 
   constructor(
     private readonly o: Spinner,
@@ -779,6 +854,7 @@ class SpinnerView implements View {
     private readonly od = 5,
     style = -1,
     zoom = 1,
+    private readonly fadeInTime = 400,
   ) {
     this.container.position.set(256, 192);
     this.container.addChild(this.effectLayer);
@@ -804,7 +880,14 @@ class SpinnerView implements View {
 
     const ringTexture = skin?.texture('spinnercircle');
     this.ring = ringTexture ? new Sprite(ringTexture) : new Graphics();
-    if (this.ring instanceof Graphics) this.ring.circle(0, 0, 166.5).stroke({ width: 6, color: 0xffffff, alpha: 0.5 });
+    if (this.ring instanceof Graphics) {
+      this.ring.circle(0, 0, 166.5).stroke({ width: 6, color: 0xffffff, alpha: 0.5 });
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        this.ring.moveTo(Math.cos(a) * 110, Math.sin(a) * 110).lineTo(Math.cos(a) * 158, Math.sin(a) * 158);
+      }
+      this.ring.stroke({ width: 10, color: 0xffffff, alpha: 0.8, cap: 'round' });
+    }
     else { this.ring.anchor.set(0.5); this.ring.scale.set(1); }
 
     const approachTexture = skin?.texture('spinnerapproachcircle');
@@ -840,12 +923,12 @@ class SpinnerView implements View {
     // El fondo pertenece al spinner clásico.
     if (this.background && !this.modern) this.effectLayer.addChild(this.background);
     if (this.modern) {
-      const layers: { name: string; speed: number; role: 'glow' | 'middle' | 'rotating' }[] = [
-        { name: 'spinnerglow', speed: 0, role: 'glow' },
-        { name: 'spinnerbottom', speed: 0.5, role: 'rotating' },
-        { name: 'spinnertop', speed: 1, role: 'rotating' },
-        { name: 'spinnermiddle', speed: 0, role: 'middle' },
-        { name: 'spinnermiddle2', speed: 0, role: 'rotating' },
+      const layers: { name: string; speed: readonly [number, number]; role: 'glow' | 'middle' | 'rotating' }[] = [
+        { name: 'spinnerglow', speed: [0, 0], role: 'glow' },
+        { name: 'spinnerbottom', speed: [1 / 3, 0.5], role: 'rotating' },
+        { name: 'spinnertop', speed: [0.5, 1], role: 'rotating' },
+        { name: 'spinnermiddle', speed: [0, 0], role: 'middle' },
+        { name: 'spinnermiddle2', speed: [1, 0], role: 'rotating' },
       ];
       for (const layer of layers) {
         const texture = skin?.texture(layer.name);
@@ -862,6 +945,11 @@ class SpinnerView implements View {
         this.metre.mask = this.metreMask;
         this.effectLayer.addChild(this.metre, this.metreMask);
       }
+      if (this.ring instanceof Graphics) {
+        this.core = new Graphics().circle(0, 0, 100).fill({ color: 0x66ccff, alpha: 0.35 });
+        this.core.position.set(0, 6.5);
+        this.effectLayer.addChild(this.core);
+      }
       this.effectLayer.addChild(this.ring);
     }
     this.effectLayer.addChild(this.approach);
@@ -874,62 +962,92 @@ class SpinnerView implements View {
 
   update(t: number): void {
     const o = this.o;
-    if (this.ring instanceof Sprite) this.ring.texture = this.skin?.textureAt('spinnercircle', t - this.o.time) ?? this.ring.texture;
-    if (this.approach instanceof Sprite) this.approach.texture = this.skin?.textureAt('spinnerapproachcircle', t - (this.o.time - this.preempt)) ?? this.approach.texture;
-    const fadeIn = Math.max(1, this.preempt * 2 / 3);
-    const fade = clamp01((t - (o.time - this.preempt)) / fadeIn);
-    const out = t > o.endTime ? 1 - clamp01((t - o.endTime) / 200) : 1;
-    this.container.alpha = fade;
-    this.effectLayer.alpha = out;
-    const progress = clamp01((t - o.time) / Math.max(1, o.endTime - o.time));
-    // spinner-spin is a short start cue, not a permanently visible layer.
-    if (this.spin) { this.spin.visible = t >= o.time && t < o.time + 350; this.spin.alpha = this.spin.visible ? 1 - clamp01((t - o.time) / 350) : 0; }
-    this.approach.scale.set(this.approachBaseScale * (t < o.time ? 1 : 1 - progress));
-    const cursorAngle = this.cursorAngleAt(t);
-    const earlierAngle = this.cursorAngleAt(t - SPINNER_RPM_SAMPLE_MS);
-    let rpm = 0;
-    if (cursorAngle !== null) {
-      if (this.ring instanceof Sprite) this.ring.rotation = cursorAngle;
-      for (const layer of this.rotatingLayers) {
-        if (layer.role === 'rotating') layer.sprite.rotation = cursorAngle * layer.speed;
-      }
-    }
-    if (cursorAngle !== null && earlierAngle !== null && t >= o.time && t <= o.endTime) {
-      let delta = cursorAngle - earlierAngle;
-      while (delta > Math.PI) delta -= Math.PI * 2;
-      while (delta < -Math.PI) delta += Math.PI * 2;
-      rpm = Math.abs(delta) * 60000 / (SPINNER_RPM_SAMPLE_MS * Math.PI * 2);
-    }
-    this.rpmValue.text = `${Math.round(rpm)}`;
-    this.rpmValue.visible = t >= o.time && t <= o.endTime;
-    if (this.rpmLabel) this.rpmLabel.visible = this.rpmValue.visible;
+    const danser = this.gameplay.animationStyle === 'danser';
+    if (this.ring instanceof Sprite) this.ring.texture = this.skin?.textureAt('spinnercircle', t - o.time) ?? this.ring.texture;
+    if (this.approach instanceof Sprite) this.approach.texture = this.skin?.textureAt('spinnerapproachcircle', t - (o.time - this.preempt)) ?? this.approach.texture;
+
     this.progressSteps ??= spinnerProgress(o.time, o.endTime, neededRotations(this.od, o.endTime - o.time), this.cursorAngleAt);
-    const step = Math.min(this.progressSteps.length - 1, Math.floor((t - o.time) / SPINNER_STEP_MS));
-    const filled = step < 0 ? 0 : Math.min(1, this.progressSteps[step] ?? 0);
-    if (this.metre && !this.modern) {
-      const w = this.metre.width, h = this.metre.height;
-      this.metreMask.clear();
-      if (filled > 0) this.metreMask.rect(-w / 2, h / 2 - h * filled, w, h * filled).fill(0xffffff);
-      this.metre.visible = filled > 0;
+    this.turns ??= spinnerTurns(o.time, o.endTime, this.cursorAngleAt);
+    const completion = sampleSteps(this.progressSteps, t - o.time);
+    const filled = Math.min(1, completion);
+    const spun = sampleSteps(this.turns, t - o.time);
+
+    // Entrada y salida de cada cliente: danser usa TimeFadeIn y HitFadeOut; osu!droid, 0,25·preempt (moderno: preempt).
+    const fadeLength = Math.max(1, danser ? this.fadeInTime : this.modern ? this.preempt : this.preempt * 0.25);
+    this.container.alpha = clamp01((t - (o.time - fadeLength)) / fadeLength);
+    this.container.alpha *= 1 - clamp01((t - o.endTime) / (danser ? HIT_FADE_MS : 200));
+
+    if (this.spin) {
+      const quarter = this.preempt * 0.25;
+      this.spin.alpha = danser
+        ? 1 - clamp01((t - o.time) / 300)
+        : clamp01((t - (o.time - quarter)) / quarter) * (1 - clamp01((t - (o.time + this.preempt / 2)) / quarter));
+      this.spin.visible = this.spin.alpha > 0;
     }
+
+    // Aro de aproximación: danser 1,9 → 0,1; osu!droid 2 → 0 con alfa 0,75 → 1. No existe con HD.
+    const progress = clamp01((t - o.time) / Math.max(1, o.endTime - o.time));
+    this.approach.visible = !this.hidden;
+    this.approach.alpha = danser ? 1 : 0.75 + 0.25 * progress;
+    this.approach.scale.set(this.approachBaseScale * (danser ? 1.9 - 1.8 * progress : 2 * (1 - progress)) * (this.approach instanceof Sprite ? 0.5 : 0.52));
+
+    // danser gira lo acumulado (no salta al levantar el dedo); osu!droid apunta al dedo y conserva el último ángulo.
+    let angle = spun;
+    if (!danser) {
+      let at = Math.min(t, o.endTime);
+      let cursor = this.cursorAngleAt(at);
+      while (cursor === null && at > o.time) cursor = this.cursorAngleAt((at = Math.max(o.time, at - 50)));
+      angle = t < o.time ? 0 : cursor ?? 0;
+    }
+    if (this.ring instanceof Sprite || this.ring instanceof Graphics) this.ring.rotation = angle;
+
+    const scale = danser ? 0.8 + 0.2 * filled : 0.9 + 0.1 * filled;
     for (const layer of this.rotatingLayers) {
-      layer.sprite.scale.set(0.5 * (0.9 + 0.1 * filled));
+      layer.sprite.scale.set(0.5 * scale);
+      layer.sprite.rotation = angle * (layer.speed[danser ? 0 : 1]);
       if (layer.role === 'middle') {
-        const channel = Math.round(255 * (1 - filled));
+        // danser enrojece con el tiempo; osu!droid, con el progreso.
+        const channel = Math.round(255 * (1 - (danser ? progress : filled)));
         layer.sprite.tint = (255 << 16) | (channel << 8) | channel;
       } else if (layer.role === 'glow') {
-        layer.sprite.tint = 0x00ccff;
-        layer.sprite.alpha = 0.8 * filled;
+        layer.sprite.blendMode = 'add';
+        layer.sprite.tint = danser ? 0x0297eb : 0x00ccff;
+        layer.sprite.alpha = (danser ? 1 : 0.8) * filled;
       }
     }
+    if (this.core) this.core.scale.set(0.2 + 0.8 * filled);
+    if (this.ring instanceof Graphics) this.ring.tint = filled >= 1 ? 0x8fe3ff : 0xffffff;
+
+    if (this.metre && !this.modern) {
+      // danser: diez barras con parpadeo en la siguiente; osu!droid: relleno continuo.
+      let level = filled;
+      if (danser) {
+        const tenths = Math.min(0.99, completion) * 10;
+        const noise = (Math.floor(t / SPINNER_STEP_MS) * 0.618034) % 1;
+        level = completion <= 0 ? 0 : (Math.floor(tenths) + (((noise + 1) % 1) < tenths % 1 ? 1 : 0)) / 10;
+      }
+      const w = this.metre.width, h = this.metre.height;
+      this.metreMask.clear();
+      if (level > 0) this.metreMask.rect(-w / 2, h / 2 - h * level, w, h * level).fill(0xffffff);
+      this.metre.visible = level > 0;
+    }
+
+    // RPM sobre una ventana de 250 ms, para que la cifra no tiemble.
+    const window = 250;
+    const rpm = Math.abs(spun - sampleSteps(this.turns, t - o.time - window)) * 60000 / (window * Math.PI * 2);
+    this.rpmValue.text = `${Math.round(t <= o.endTime ? rpm : 0)}`;
+    this.rpmValue.visible = t >= o.time;
+    if (this.rpmLabel) this.rpmLabel.visible = this.rpmValue.visible;
+
     if (this.clear) {
       const done = this.progressSteps.findIndex((p) => p >= 1);
       const clearAt = done >= 0 ? o.time + done * SPINNER_STEP_MS : o.endTime;
       const showClear = this.fulfilled && t >= clearAt;
-      const k = clamp01((t - clearAt) / SPINNER_CLEAR_MS);
+      const k = clamp01((t - clearAt) / (danser ? Math.max(1, this.fadeInTime) : SPINNER_CLEAR_MS));
       this.clear.visible = showClear;
-      this.clear.alpha = showClear ? k * out : 0;
-      this.clear.scale.set(1.5 - 0.5 * k);
+      this.clear.alpha = showClear ? (danser ? 1 - (1 - k) ** 2 : k) : 0;
+      // danser: 2 → 1 con OutBack; osu!droid: 1,5 → 1 lineal.
+      this.clear.scale.set(danser ? 2 - (1 + 2.70158 * (k - 1) ** 3 + 1.70158 * (k - 1) ** 2) : 1.5 - 0.5 * k);
     }
   }
 }
@@ -954,6 +1072,7 @@ export class PlayfieldRenderer {
   private readonly scoreDigits = new Container();
   private readonly scoreText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 36, fontWeight: '700', fontFamily: 'sans-serif' } });
   private readonly objects = new Container();
+  private readonly approaches = new Container({ sortableChildren: true });
   private readonly bg = new Sprite();
   /** Ajustes de gameplay: por defecto los del cliente oficial (sengo_bot no define ninguno). */
   gameplay: GameplayConfig = gameplayConfig();
@@ -989,7 +1108,7 @@ export class PlayfieldRenderer {
   private starSeries: RollingSeries | null = null;
   private finalStars: number | null = null;
   private sliderBreaks: number[] = [];
-  private curve: { map: Beatmap; value: readonly number[] } | null = null;
+  private curve: { map: Beatmap; value: [number[], number[], number[]] } | null = null;
   private readonly progressMeter = new Graphics();
   private readonly pie = new Graphics();
   private readonly npsCounter = new StatCounter('Notes/sec');
@@ -1020,7 +1139,6 @@ export class PlayfieldRenderer {
   private readonly ppFont = new HudFont();
   private readonly ppText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 28, fontWeight: '700', fontFamily: 'sans-serif' } });
   private ppSeries: RollingSeries | null = null;
-  private strain: PpTimeline['strain'] = null;
   private readonly comboText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 44, fontWeight: '700', fontFamily: 'sans-serif' } });
   private readonly accText = new Text({ text: '', style: { fill: 0xffffff, fontSize: 28, fontWeight: '700', fontFamily: 'sans-serif' } });
 
@@ -1030,7 +1148,7 @@ export class PlayfieldRenderer {
     this.applyFieldZoom();
     this.objects.sortableChildren = true;
     this.border.rect(0, 0, 512, 384).stroke({ width: 2, color: 0xffffff, alpha: 0.5 });
-    this.field.addChild(this.border, this.followPoints, this.merged, this.objects, this.bursts, this.popups);
+    this.field.addChild(this.border, this.followPoints, this.merged, this.objects, this.approaches, this.bursts, this.popups);
     this.cursorLayer.addChild(this.danserCursor.view);
     this.hbMarker.anchor.set(0.5);
     this.hbExplode.anchor.set(0.5);
@@ -1326,7 +1444,6 @@ export class PlayfieldRenderer {
 
   /** Estadísticas nativas (StatisticV2): combo, puntuación y precisión del HUD salen de aquí. */
   setPp(pp: PpTimeline | null): void {
-    this.strain = pp?.strain ?? null;
     this.ppSeries = pp ? new RollingSeries(pp.samples.map((x) => ({ time: x.time, value: x.value })), 0) : null;
     const max = pp?.samples.filter((x) => x.max !== undefined) ?? [];
     const stars = pp?.samples.filter((x) => x.stars !== undefined) ?? [];
@@ -1373,7 +1490,7 @@ export class PlayfieldRenderer {
     const profile = board?.profile;
     const score = (time: number): number => this.scoreSeries?.at(time) ?? 0;
     this.overlay.update(t, {
-      rate, first, last, curve: this.densityCurve(map), strain: this.strain ?? null, marks: this.judgments ?? [],
+      rate, first, last, skills: this.skillsFor(map), marks: this.judgments ?? [],
       resultsAt: g.sceneStyle === 'danser' ? this.timeline?.results?.at ?? null : null,
       map: this.mapStats(map),
       avatar: this.videoHud.avatar(board?.playerAvatar),
@@ -1412,8 +1529,8 @@ export class PlayfieldRenderer {
     };
   }
 
-  private densityCurve(map: Beatmap): readonly number[] {
-    if (this.curve?.map !== map) this.curve = { map, value: strainCurve(map.hitObjects, 60) };
+  private skillsFor(map: Beatmap): [number[], number[], number[]] {
+    if (this.curve?.map !== map) this.curve = { map, value: skillCurves(map.hitObjects) };
     return this.curve.value;
   }
 
@@ -1902,7 +2019,10 @@ export class PlayfieldRenderer {
 
   private destroyView(view: View): void {
     if (view instanceof SliderView) view.destroy();
-    else view.container.destroy({ children: true });
+    else {
+      if (view instanceof CircleView && !view.approachView.destroyed) view.approachView.destroy();
+      view.container.destroy({ children: true });
+    }
   }
 
   private clearViews(): void {
@@ -1926,6 +2046,7 @@ export class PlayfieldRenderer {
   }
 
   private judgeFor(index: number): Judge | null {
+    if (!this.judgments) return { time: this.map!.hitObjects[index]!.time, hit: true };
     const e = this.judgments?.find((event) => event.index === index && event.kind === 'object');
     return e ? { time: e.time, hit: e.headHit ?? e.grade !== 'miss', missFadeFrom: e.missFadeFrom } : null;
   }
@@ -2053,7 +2174,10 @@ export class PlayfieldRenderer {
       return view;
     }
     const judgment = this.judgments?.find((event) => event.index === index && event.affectsAccuracy);
-    return new SpinnerView(o, this.preempt, this.skin, (t) => this.spinnerCursorAngleAt(t), !!judgment && judgment.grade !== 'miss', this.map!.difficulty.od, this.gameplay.spinnerStyle, this.zoom);
+    const view = new SpinnerView(o, this.preempt, this.skin, (t) => this.spinnerCursorAngleAt(t), !this.judgments || (!!judgment && judgment.grade !== 'miss'), this.map!.difficulty.od, this.gameplay.spinnerStyle, this.zoom, this.fadeIn);
+    view.gameplay = this.gameplay;
+    view.hidden = this.fx?.hidden ?? false;
+    return view;
   }
 
   private hideComboNumbers(node: Container): void {
@@ -2091,6 +2215,12 @@ export class PlayfieldRenderer {
         v.container.zIndex = objs.length - i;
         if (!this.gameplay.drawComboNumbers) this.hideComboNumbers(v.container);
         this.objects.addChild(v.container);
+        if (this.gameplay.animationStyle === 'danser' && (v instanceof CircleView || v instanceof SliderView)) {
+          const approach = v.approachView;
+          if (o.kind === 'circle') approach.position.set(o.pos.x, o.pos.y);
+          approach.zIndex = v.container.zIndex;
+          this.approaches.addChild(approach);
+        }
         this.views.set(i, v);
         v.update(t);
       } else if (visible && existing) {

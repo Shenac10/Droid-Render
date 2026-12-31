@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { danserCircle, danserFollow, danserFollowPoints } from '../src/engine/danserStyle';
+import { danserCircle, danserFollow, danserFollowPoints, danserReverse, danserFollowState, danserTick } from '../src/engine/danserStyle';
 
 const base = { time: 1000, preempt: 600, fadeIn: 400, hidden: false, judge: null };
 
@@ -20,5 +20,26 @@ describe('estilo danser', () => {
     const points = danserFollowPoints(900, { x: 0, y: 0, time: 1000 }, { x: 200, y: 0, time: 1500 }, 400);
     expect(points.length).toBeGreaterThan(0);
     expect(points.every((p) => p.x > 0 && p.x < 168)).toBe(true);
+  });
+});
+
+describe('slider danser', () => {
+  const o = { time: 1000, span: 500, slides: 3, preempt: 600, hit: true };
+  it('la flecha de reversa se expande al invertir y luego desaparece', () => {
+    const at = danserReverse(1620, { ...o, atEnd: true })!;
+    expect(at.scale).toBeGreaterThan(1);
+    expect(at.alpha).toBeCloseTo(0.5);
+    expect(danserReverse(1800, { ...o, atEnd: true })).toBeNull();
+  });
+  it('el follow circle crece y se va al perder el slider', () => {
+    const state = danserFollowState(1300, 1000, 2000, [], (time) => time < 1250);
+    expect(state.scale).toBeGreaterThan(1);
+    expect(state.alpha).toBeLessThan(1);
+    expect(danserFollowState(1500, 1000, 2000, [], (time) => time < 1250).alpha).toBe(0);
+  });
+  it('el tick rebota y desaparece en su instante', () => {
+    const tick = { tick: 1300, time: 1000, span: 500, preempt: 600, hidden: false };
+    expect(danserTick(1299, tick)).toEqual({ alpha: 1, scale: 1 });
+    expect(danserTick(1300, tick).alpha).toBe(0);
   });
 });

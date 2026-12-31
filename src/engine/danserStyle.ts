@@ -15,6 +15,8 @@ export interface CircleState { alpha: number; scale: number; numberAlpha: number
 export function danserCircle(t: number, o: {
   time: number; preempt: number; fadeIn: number; hidden: boolean;
   judge: { time: number; hit: boolean; missFadeFrom?: number } | null;
+  /** Skin anterior a la 2.0: el golpe crece a 1,8. */
+  legacy?: boolean;
 }): CircleState {
   const start = o.time - o.preempt;
   const approachScale = lerp(4, 1, span(t, start, o.time));
@@ -27,7 +29,7 @@ export function danserCircle(t: number, o: {
     const age = t - judge.time;
     if (judge.hit && !o.hidden) {
       const p = span(age, 0, HIT_FADE_OUT);
-      return { alpha: 1 - p, scale: lerp(1, 1.4, outQuad(p)), numberAlpha: 1 - span(age, 0, 60), approachAlpha: 0, approachScale };
+      return { alpha: 1 - p, scale: lerp(1, o.legacy ? 1.8 : 1.4, outQuad(p)), numberAlpha: 1 - span(age, 0, o.legacy ? HIT_FADE_OUT : 60), approachAlpha: 0, approachScale };
     }
     const from = judge.missFadeFrom !== undefined && judge.time > judge.missFadeFrom
       ? 1 - span(judge.time, judge.missFadeFrom, judge.time) : 1;
@@ -89,4 +91,65 @@ export function danserFollowPoints(
     });
   }
   return out;
+}
+
+/** Tick de slider (`initSnake`): entra escalando 0,5 → 1,2 → 1 y desaparece en su instante. */
+export function danserTick(t: number, o: { tick: number; time: number; span: number; preempt: number; hidden: boolean }): { alpha: number; scale: number } {
+  const repeat = (o.tick - o.time) / o.span;
+  let start: number, end: number;
+  if (repeat < 1) {
+    start = Math.max(o.time - o.preempt + (repeat * o.preempt) / 3, (o.tick - o.time) / 2 + o.time - (o.preempt * 2) / 3);
+    end = Math.min(start + 150, o.tick - 36);
+  } else {
+    const spanStart = o.time + o.span * Math.floor(repeat);
+    end = spanStart + (o.tick - spanStart) / 2;
+    start = end - 200;
+  }
+  const out = o.hidden ? 1 - span(t, Math.max(end, o.tick - 1000), o.tick) : t < o.tick ? 1 : 0;
+  const scale = t < end ? lerp(0.5, 1.2, span(t, start, end)) : lerp(1.2, 1, outQuad(span(t, end, end + 150)));
+  return { alpha: Math.min(span(t, start, end), out), scale };
+}
+
+/** Follow circle con pérdida (`KillSlide`: crece a ×2 y se va en 100 ms) y recuperación (`InitSlide`). */
+export function danserFollowState(
+  t: number, start: number, end: number, points: readonly number[], followed: (time: number) => boolean,
+): { alpha: number; scale: number } {
+  const hidden = { alpha: 0, scale: 1 };
+  if (t < start || t > end + 200) return hidden;
+  if (t > end) return followed(end) ? danserFollow(t, start, end, points) : hidden;
+  const now = followed(t);
+  let changedAt: number | null = null;
+  for (let time = t - 8; time >= Math.max(start, t - 200); time -= 8) {
+    if (followed(time) !== now) { changedAt = time + 8; break; }
+  }
+  if (!now) {
+    if (changedAt === null || t >= changedAt + 100) return hidden;
+    const p = span(t, changedAt, changedAt + 100);
+    return { alpha: 1 - p, scale: 1 + p };
+  }
+  const base = danserFollow(t, start, end, points);
+  if (changedAt === null) return base;
+  return {
+    alpha: span(t, changedAt, changedAt + 60),
+    scale: t < changedAt + 180 ? lerp(0.5, 1, outQuad(span(t, changedAt, changedAt + 180))) : base.scale,
+  };
+}
+
+/** Flecha de reversa de un extremo: aparece en 150 ms y, al invertir, se expande y se desvanece. `null` si no toca. */
+export function danserReverse(
+  t: number, o: { time: number; span: number; slides: number; preempt: number; atEnd: boolean; hit: boolean },
+): { alpha: number; scale: number } | null {
+  const out = o.hit ? Math.min(HIT_FADE_OUT, o.span) : Math.min(60, o.span);
+  for (let k = o.atEnd ? 1 : 2; k < o.slides; k += 2) {
+    const at = o.time + k * o.span;
+    if (t >= at + out) continue;
+    const appear = k === 1 ? o.time - o.preempt : at - 2 * o.span;
+    if (t < appear) return null;
+    if (t >= at) {
+      const p = span(t, at, at + out);
+      return { alpha: 1 - p, scale: o.hit ? lerp(1, 1.4, outQuad(p)) : 1 };
+    }
+    return { alpha: span(t, appear, appear + 150), scale: danserArrowScale(t - (o.time - o.preempt)) };
+  }
+  return null;
 }

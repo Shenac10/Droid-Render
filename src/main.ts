@@ -21,6 +21,7 @@ import { setupOptionsPanel } from './settings';
 import { storyboardSetup } from './engine/storyboard';
 import { setupHudEditor } from './hudEditor';
 import { setupExportUi } from './export/ui';
+import { setupUi } from './ui';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -29,6 +30,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
 };
 
 async function main(): Promise<void> {
+  setupUi();
   const renderer = await PlayfieldRenderer.create($('stage'));
   const clock = new PlaybackClock();
   const audio = new AudioPlayer();
@@ -339,7 +341,8 @@ async function main(): Promise<void> {
     }
     previousRenderTime = t;
     seek.value = String(Math.round(((t - startMs) / Math.max(1, endMs - startMs)) * Number(seek.max)));
-    info.textContent = `${map.artist} - ${map.title} [${map.version}] · ${(t / 1000).toFixed(2)}s · ${map.hitObjects.length} objetos${isDemo ? ' (demo)' : ''}`;
+    const text = `${(t / 1000).toFixed(1)} s · ${map.artist} - ${map.title} [${map.version}] · ${map.hitObjects.length} objetos${isDemo ? ' (demo)' : ''}`;
+    if (info.textContent !== text) info.textContent = text; // sin tocar el DOM en cada fotograma
   });
 }
 

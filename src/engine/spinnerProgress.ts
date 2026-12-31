@@ -29,3 +29,26 @@ export function spinnerProgress(start: number, end: number, needed: number, angl
   }
   return out;
 }
+
+/** Giro acumulado (radianes) en cada paso; levantar el dedo no lo reinicia. */
+export function spinnerTurns(start: number, end: number, angleAt: (t: number) => number | null): number[] {
+  const out: number[] = [];
+  let previous: number | null = null;
+  let total = 0;
+  for (let i = 0; start + i * SPINNER_STEP_MS <= end; i++) {
+    const angle = angleAt(start + i * SPINNER_STEP_MS);
+    if (angle !== null && previous !== null) total += Math.atan2(Math.sin(angle - previous), Math.cos(angle - previous));
+    previous = angle;
+    out.push(total);
+  }
+  return out;
+}
+
+/** Valor interpolado de una serie por pasos, `elapsed` ms después del inicio; 0 antes. */
+export function sampleSteps(steps: readonly number[], elapsed: number): number {
+  if (elapsed <= 0 || !steps.length) return 0;
+  const at = elapsed / SPINNER_STEP_MS;
+  const i = Math.floor(at);
+  if (i >= steps.length - 1) return steps[steps.length - 1]!;
+  return steps[i]! + (steps[i + 1]! - steps[i]!) * (at - i);
+}
