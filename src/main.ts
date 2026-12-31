@@ -180,7 +180,7 @@ async function main(): Promise<void> {
         resolvedOsuBytes = null;
         try {
           status.textContent = 'Buscando el beatmap por MD5…';
-          const response = await fetch(`https://mirror.hinamizawa.ai/v3/osu/beatmaps/osu/by-md5/${encodeURIComponent(hash)}`);
+          const response = await fetch(`https://mirror.hinamizawa.ai/v3/osu/beatmaps/osu/by-md5/${encodeURIComponent(hash)}`, { signal: AbortSignal.timeout(12_000) });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const downloaded = new Uint8Array(await response.arrayBuffer());
           if (md5(downloaded).toLowerCase() !== hash) throw new Error('El MD5 del archivo descargado no coincide');
