@@ -1,5 +1,5 @@
 import { skinColor } from './skinColor';
-import { VideoOverlay, type MapStats } from './videoOverlay';
+import { VideoOverlay, type MapStats, panelColor } from './videoOverlay';
 import { accentFrom } from './accent';
 import type { StrainGraph } from '../replay/strain';
 import { applyMove, keepInside, parseMoves, type HudElement, type HudMoves } from './hudPositions';
@@ -1358,6 +1358,7 @@ export class PlayfieldRenderer {
     // El de danser va siempre pegado a la izquierda.
     const danserBoard = g.leaderboardStyle === 'danser';
     this.videoHud.style = g.leaderboardStyle;
+    this.videoHud.panelColor = panelColor(this.cpolAccent(g.cpolColor));
     this.videoHud.boardView.x = this.fingers && !danserBoard ? -980 : 0;
     // Con el overlay, la tabla baja para dejar sitio a la gráfica.
     this.videoHud.boardView.y = danserBoard ? (g.videoOverlay ? 302 : 190) : g.videoOverlay ? 200 : 0;
@@ -1489,6 +1490,10 @@ export class PlayfieldRenderer {
 
   /** El overlay del video sustituye a los contadores de la skin. */
   private bgAccent: number | null = null;
+  private cpolAccent(color: string): number | null {
+    if (color === 'auto') return this.bgAccent;
+    return /^#[0-9a-f]{6}$/i.test(color) ? parseInt(color.slice(1), 16) : null;
+  }
 
   private drawOverlay(t: number): void {
     const g = this.gameplay;
@@ -1530,7 +1535,7 @@ export class PlayfieldRenderer {
       maxPp: this.maxPpSeries ? (time) => this.maxPpSeries!.at(time) : null,
       maxCombo: snap?.maxCombo ?? 0,
       hpStyle: g.cpolHpStyle,
-      accent: g.cpolColor === 'auto' ? this.bgAccent : /^#[0-9a-f]{6}$/i.test(g.cpolColor) ? parseInt(g.cpolColor.slice(1), 16) : null,
+      accent: this.cpolAccent(g.cpolColor),
       hp: stats ? healthBarState(stats, t, rate, map.breaks).fill : 1,
       counts: (time) => {
         const at = stats ? statsAt(stats, time) : null;

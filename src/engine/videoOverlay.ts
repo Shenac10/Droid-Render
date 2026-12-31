@@ -13,6 +13,8 @@ const BASE_PINK = 0xc26a6e, STAR = 0xf5c451;
 // Colores del overlay; `VideoOverlay.update` los cambia según el color elegido.
 let PINK = BASE_PINK, PANEL = 0x1c1c1c, PANEL_DARK = 0x4a2628;
 /** Mezcla un color con negro (`k` = parte del color que queda). */
+/** Color de los paneles cpol para un color de acento (null = el original). */
+export const panelColor = (accent: number | null): number => (accent === null ? 0x1c1c1c : shade(accent, 0.3));
 const shade = (c: number, k: number): number => (Math.round((c >> 16 & 255) * k) << 16) | (Math.round((c >> 8 & 255) * k) << 8) | Math.round((c & 255) * k);
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 const out = (p: number): number => 1 - (1 - clamp01(p)) ** 3;
@@ -408,7 +410,7 @@ export class VideoOverlay {
 
   update(t: number, s: OverlayState): void {
     PINK = s.accent ?? BASE_PINK;
-    PANEL = s.accent === null ? 0x1c1c1c : shade(s.accent, 0.3);
+    PANEL = panelColor(s.accent);
     PANEL_DARK = s.accent === null ? 0x4a2628 : shade(s.accent, 0.4);
     const p = this.parts;
     for (const view of Object.values(p)) view.visible = true;

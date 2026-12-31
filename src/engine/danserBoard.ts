@@ -1,5 +1,5 @@
 /**
- * Marcador del mapa al estilo danser / osu! estable: paneles pegados al borde izquierdo, el primero siempre visible,
+ * Marcador del mapa al estilo danser con la estética de las barras cpol: paneles pegados al borde izquierdo, el primero siempre visible,
  * y al adelantar a alguien la fila propia sube, sobresale y destella. Todo sale del tiempo, así que vista previa y
  * video coinciden.
  */
@@ -26,6 +26,10 @@ export function danserSlot(position: number, mine: number, total: number): numbe
   return slot >= 1 && slot < SLOTS ? slot : null;
 }
 
+/** Contorno del panel: recto por la izquierda e inclinado hacia la foto, como las barras de cpol. */
+const panel = (width: number): { x: number; y: number }[] =>
+  [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width - 14, y: HEIGHT }, { x: 0, y: HEIGHT }];
+
 class Entry extends Container {
   private readonly bg = new Graphics();
   private readonly avatar = new Sprite(Texture.EMPTY);
@@ -33,27 +37,31 @@ class Entry extends Container {
   private readonly rank = text(30);
   private readonly playerName = text(14);
   private readonly points = text(13);
-  private readonly combo = text(13, 0x8fe9ff);
+  private readonly combo = text(13, 0xd0d0d0);
   private readonly flash = new Graphics();
 
   constructor() {
     super();
-    this.avatar.position.set(5, 4);
-    this.placeholder.position.set(5, 4);
+    this.avatar.position.set(12, 4);
+    this.placeholder.position.set(12, 4);
     this.rank.anchor.set(1, 0.5);
-    this.rank.position.set(WIDTH - 8, HEIGHT / 2);
+    this.rank.position.set(WIDTH - 18, HEIGHT / 2);
     this.rank.alpha = 0.28;
-    this.playerName.position.set(52, 4);
-    this.points.position.set(52, 26);
+    this.playerName.position.set(60, 4);
+    this.points.position.set(60, 26);
     this.combo.anchor.x = 1;
-    this.combo.position.set(WIDTH - 8, 26);
+    this.combo.position.set(WIDTH - 20, 26);
     this.flash.blendMode = 'add';
     this.addChild(this.bg, this.rank, this.placeholder, this.avatar, this.playerName, this.points, this.combo, this.flash);
   }
 
-  draw(data: { rank: number; name: string; points: string; combo: string; texture: Texture | null; me: boolean; flash: number }): void {
-    this.bg.clear().rect(0, 0, WIDTH, HEIGHT).fill(data.me ? { color: 0x8fb8d8, alpha: 0.5 } : { color: 0x1f5c8c, alpha: 0.42 });
-    this.bg.rect(0, 0, 3, HEIGHT).fill({ color: data.me ? 0xffffff : 0x6fb7e8, alpha: 0.9 });
+  draw(data: { color: number; rank: number; name: string; points: string; combo: string; texture: Texture | null; me: boolean; flash: number }): void {
+    // Misma estética que las barras cpol: panel oscuro redondeado con el borde exterior inclinado.
+    this.bg.clear().roundShape(panel(WIDTH), 12).fill({ color: data.color, alpha: 0.85 });
+    if (data.me) {
+      this.bg.roundShape(panel(WIDTH), 12).fill({ color: 0xffffff, alpha: 0.16 });
+      this.bg.roundRect(3, 13, 4, HEIGHT - 26, 2).fill({ color: 0xffffff });
+    }
     this.placeholder.visible = !data.texture;
     this.placeholder.set(data.name);
     this.avatar.visible = !!data.texture;
@@ -62,15 +70,17 @@ class Entry extends Container {
       this.avatar.setSize(40, 40);
     }
     this.rank.text = String(data.rank);
-    fitText(this.playerName, data.name, WIDTH - 52 - 40);
+    fitText(this.playerName, data.name, WIDTH - 60 - 50);
     this.points.text = data.points;
     this.combo.text = data.combo;
     this.flash.clear();
-    if (data.flash > 0) this.flash.rect(0, 0, WIDTH + data.flash * 36, HEIGHT).fill({ color: 0xffffff, alpha: data.flash * 0.55 });
+    if (data.flash > 0) this.flash.roundShape(panel(WIDTH + data.flash * 36), 12).fill({ color: 0xffffff, alpha: data.flash * 0.55 });
   }
 }
 
 export class DanserBoard extends Container {
+  /** Color de los paneles; el renderer le pasa el color cpol elegido. */
+  panelColor = 0x1c1c1c;
   private readonly entries: Entry[] = [];
 
   update(t: number, live: Live, rivals: readonly BoardRow[], me: { name: string; avatar?: string | undefined }, metric: 'score' | 'dpp', texture: (url: string | undefined) => Texture | null): void {
@@ -107,6 +117,7 @@ export class DanserBoard extends Container {
       const rival = i === null ? null : sorted[i]!;
       const combo = rival ? rival.combo : live.combo(t);
       entry.draw({
+        color: this.panelColor,
         rank: (i === null ? move.value : i < move.value ? i : i + 1) + 1,
         name: rival?.name ?? me.name,
         points: rival ? value(rival.score, rival.pp) : value(live.score(t), live.pp?.(t)),

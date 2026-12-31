@@ -199,6 +199,7 @@ export class VideoHud {
   private readonly box = new Graphics();
   private readonly danser = new DanserBoard();
   style: 'cards' | 'danser' = 'cards';
+  set panelColor(color: number) { this.danser.panelColor = color; }
   private readonly dpp = new RollingText(21, '500');
   private readonly slash = new RollingText(21, '500');
   private readonly maxDpp = new RollingText(21, '500');
