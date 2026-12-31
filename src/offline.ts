@@ -126,6 +126,7 @@ export class OfflineSession {
     renderer.setScene(scene.map, new CursorTrack(scene.frames), scene.fingers, scene.fx);
     renderer.setJudgments(scene.judgments);
     renderer.setStats(scene.stats);
+    renderer.setStrainGraph(scene.strain);
     renderer.setPp(scene.pp);
     renderer.setSections(scene.sections);
 
