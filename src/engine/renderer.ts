@@ -1,5 +1,4 @@
 import { VideoOverlay, type MapStats } from './videoOverlay';
-import { skillCurves } from './extras';
 import type { StrainGraph } from '../replay/strain';
 import { applyMove, keepInside, parseMoves, type HudElement, type HudMoves } from './hudPositions';
 import { HitErrorMeter, METER_HEIGHT, METER_SCALE, meterWidth } from './hitErrorMeter';
@@ -1109,7 +1108,6 @@ export class PlayfieldRenderer {
   private starSeries: RollingSeries | null = null;
   private finalStars: number | null = null;
   private sliderBreaks: number[] = [];
-  private curve: { map: Beatmap; value: [number[], number[], number[]] } } | null = null;
   private strainGraph: StrainGraph | null = null;
   private readonly progressMeter = new Graphics();
   private readonly pie = new Graphics();
@@ -1457,7 +1455,7 @@ export class PlayfieldRenderer {
     this.maxPpSeries = max.length ? new RollingSeries(max.map((x) => ({ time: x.time, value: x.max! })), max[0]!.max!) : null;
   }
 
-  setStrainGraph(graph: StrainGraph | null): void { this.strainGraph = graph; this.curve = null; }
+  setStrainGraph(graph: StrainGraph | null): void { this.strainGraph = graph; }
 
   setStats(tl: StatTimeline | null): void {
     // Slider break: el combo vuelve a 0 sin sumar un miss.
@@ -1536,10 +1534,8 @@ export class PlayfieldRenderer {
     };
   }
 
-  private skillsFor(map: Beatmap): [number[], number[], number[]] {
-    if (this.strainGraph) return [this.strainGraph.speed, this.strainGraph.aim, this.strainGraph.reading];
-    if (this.curve?.map !== map) this.curve = { map, value: skillCurves(map.hitObjects) };
-    return this.curve.value;
+  private skillsFor(_map: Beatmap): [number[], number[], number[]] {
+    return this.strainGraph ? [this.strainGraph.speed, this.strainGraph.aim, this.strainGraph.reading] : [[], [], []];
   }
 
   private arrangeHud(): void {
