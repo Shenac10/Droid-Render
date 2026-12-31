@@ -87,6 +87,7 @@
           <summary class="btn">Opciones</summary>
           <div class="panel">
             <div class="presets"><button type="button" data-preset="skin">Mi skin</button> <button type="button" data-preset="danser">Skin de danser</button> <button type="button" data-preset="droid">osu!droid</button> <button type="button" data-preset="video">Estilo cpol</button></div>
+            <label>Idioma <select id="lang" data-no-translate><option value="es">Español</option><option value="en">English</option></select></label>
             <input id="optionSearch" type="search" placeholder="Buscar una opción…" aria-label="Buscar una opción" />
             <details class="group" open><summary>Estilo</summary>
               <label>Animaciones <select data-option="animationStyle"><option value="danser">danser</option><option value="droid">osu!droid</option></select></label>
@@ -154,6 +155,7 @@
               <label><input type="checkbox" data-option="epilepsyWarning" /> Aviso de epilepsia</label>
               <label>Negro inicial (s) <input type="range" data-option="leadInTime" min="0" max="10" step="1" /></label>
               <label>Fondo y logo antes del juego (s) <input type="range" data-option="leadInHold" min="0" max="10" step="0.5" /></label>
+              <label><input type="checkbox" data-option="cpolIntro" /> Intro cpol (jugador y mapa, escena danser)</label>
               <label><input type="checkbox" data-option="fitFingers" /> Ajustar campo a los dedos</label>
             </details>
             <details class="group"><summary>Extras y final</summary>
@@ -167,6 +169,7 @@
               <label><input type="checkbox" data-option="aimError" /> Aim error</label>
               <label><input type="checkbox" data-option="ripples" /> Ripples</label>
               <label><input type="checkbox" data-option="beatPulse" /> Latido al ritmo</label>
+              <label><input type="checkbox" data-option="cpolOutro" /> Outro cpol (resultados, escena danser)</label>
               <label><input type="checkbox" data-option="showResults" /> Resultados al final (escena danser)</label>
               <label>Duración de resultados <select data-option="resultsTime"><option value="5">5 s</option><option value="10">10 s</option></select></label>
               <label><input type="checkbox" data-option="fadeOutAtEnd" /> Atenuado / fundido al final</label>

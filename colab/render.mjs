@@ -1,5 +1,5 @@
 // Render de un replay con la interfaz web ya compilada (dist/) en Chrome headless.
-// Uso: node colab/render.mjs --beatmap mapa.osz --replay r.edr [--skin s.osk] [--fps 60] [--res 0] [--blur 1] [--seconds 10] [--out videos]
+// Uso: node colab/render.mjs --beatmap mapa.osz --replay r.edr [--skin s.osk] [--fps 60] [--res 0] [--blur 1] [--seconds 10] [--out videos] [--lang es|en]
 import { mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -9,12 +9,12 @@ import { preview } from 'vite';
 const { values: a } = parseArgs({ options: {
   beatmap: { type: 'string' }, replay: { type: 'string' }, skin: { type: 'string' },
   fps: { type: 'string', default: '60' }, res: { type: 'string', default: '0' }, // 0 = 1080p, 1 = 720p
-  blur: { type: 'string', default: '1' }, seconds: { type: 'string' }, out: { type: 'string', default: 'videos' },
+  blur: { type: 'string', default: '1' }, seconds: { type: 'string' }, lang: { type: 'string', default: 'es' }, out: { type: 'string', default: 'videos' },
 } });
 if (!a.beatmap) throw new Error('Falta --beatmap');
 
 const server = await preview({ preview: { port: 4173, host: '127.0.0.1' } });
-const url = server.resolvedUrls.local[0] + (a.seconds ? `?exportSeconds=${a.seconds}` : '');
+const url = `${server.resolvedUrls.local[0]}?lang=${a.lang}` + (a.seconds ? `&exportSeconds=${a.seconds}` : '');
 const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: process.env.BROWSER_CHANNEL ?? 'chrome' }),
   headless: true,
@@ -41,14 +41,14 @@ try {
   if (!/nvidia|tesla/i.test(gpu)) console.warn('AVISO: no se está usando la GPU NVIDIA.');
 
   const status = page.locator('#status');
-  await status.filter({ hasText: 'Mapa demo' }).waitFor({ timeout: 60_000 });
+  await status.filter({ hasText: /Mapa demo|Demo map/ }).waitFor({ timeout: 60_000 });
   const load = async (id, file) => {
     const before = await status.textContent();
     await page.setInputFiles(id, resolve(file));
     await page.waitForFunction((b) => document.querySelector('#status').textContent !== b, before, { timeout: 180_000 });
     const text = await status.textContent();
     console.log(text);
-    if (text.startsWith('No se pudo')) throw new Error(text);
+    if (/^(No se pudo|Could not)/.test(text)) throw new Error(text);
   };
   if (a.skin) await load('#skin', a.skin);
   await load('#beatmap', a.beatmap);
@@ -60,7 +60,7 @@ try {
   await page.selectOption('#exportBlur', a.blur);
 
   const download = page.waitForEvent('download', { timeout: 0 });
-  const failed = status.filter({ hasText: /No se pudo exportar|Exportación cancelada/ }).waitFor({ timeout: 0 })
+  const failed = status.filter({ hasText: /No se pudo exportar|Exportación cancelada|Could not export|Export cancelled/ }).waitFor({ timeout: 0 })
     .then(async () => { throw new Error(await status.textContent()); });
   const timer = setInterval(async () => console.log(await status.textContent().catch(() => '')), 10_000);
   await page.click('#export');

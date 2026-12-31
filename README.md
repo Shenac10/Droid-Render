@@ -5,7 +5,7 @@ Convierte tus replays de osu!droid en video, con estilo danser, osu!droid o cpol
 [![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shenac10/Droid-Render/blob/main/colab/DroidRender_T4.ipynb)
 
 - **Web:** https://shenac10.github.io/Droid-Render/
-- **Android:** [DroidRender 0.57.0 (APK)](apk/DroidRender-0.57.0.apk)
+- **Android:** [DroidRender 0.58.0 (APK)](apk/DroidRender-0.58.0.apk)
 
 ## Qué puedes personalizar
 
@@ -15,8 +15,13 @@ Convierte tus replays de osu!droid en video, con estilo danser, osu!droid o cpol
 - **HUD:** cada elemento se activa o desactiva; con **Mover elementos** se cambia su posición, tamaño y transparencia.
 - **Overlay cpol:** diseño Original o Barras, y varios colores.
 - **Marcador lateral:** Tarjetas cpol, Clásico o Danser, ordenado por score o dpp, a la izquierda o a la derecha.
+- **Intro y outro cpol:** tarjetas del jugador y del mapa, y resultados animados. Vienen activados en el preajuste **Estilo cpol** (escena danser).
 - **Extras:** flechas de aviso, gráfica de strain, aim error, storyboard, video de fondo y pantalla de resultados.
 - **Video:** de 1 a 240 FPS, desenfoque de movimiento y volumen de música y hitsounds.
+
+## Idioma
+
+Español o inglés. En la web y en Android se cambia en **Opciones → Idioma**; en Colab y Kaggle, con `IDIOMA` en el paso 1.
 
 ## Web
 
@@ -31,7 +36,7 @@ La exportación se hace en tu equipo, así que la velocidad depende de él y del
 
 Requiere Android 10 o superior. Los videos se guardan en `Descargas/DroidRender`.
 
-Si tienes la versión 0.51.0 u otra anterior, desinstálala antes: la 0.57.0 está firmada con otra clave.
+Si tienes la versión 0.57.0 u otra anterior, desinstálala antes: la 0.58.0 está firmada con otra clave.
 
 ## Google Colab
 
@@ -69,7 +74,7 @@ Usa [`colab/DroidRender_Kaggle.ipynb`](colab/DroidRender_Kaggle.ipynb). Activa *
 
 Render sin interfaz (necesita Chrome y haber compilado antes):
 
-    node colab/render.mjs --beatmap mapa.osz --replay r.edr --skin skin.osk --fps 60
+    node colab/render.mjs --beatmap mapa.osz --replay r.edr --skin skin.osk --fps 60 --lang es
 
 El APK se genera con `android/build.sh` después de compilar. El historial de cambios está en [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 

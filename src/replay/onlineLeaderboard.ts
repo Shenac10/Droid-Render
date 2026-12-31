@@ -14,7 +14,9 @@ export interface BoardRow {
   uid?: number;
 }
 /** Ranking del jugador (no del mapa). */
-export interface PlayerProfile { uid: number; globalRank?: number; countryRank?: number; country?: string }
+export interface PlayerProfile { uid: number; globalRank?: number; countryRank?: number; country?: string;
+  pp?: number; playCount?: number; accuracy?: number; topPlays?: TopPlay[] }
+export interface TopPlay { title: string; mods: string; pp: number | null; grade: string }
 export interface OnlineBoard { playerName: string; playerAvatar?: string; playerUid?: number; profile?: PlayerProfile; rivals: BoardRow[];
   /** La misma tabla pedida por puntuación (la principal viene por pp). */
   scoreRivals?: BoardRow[] }
@@ -87,7 +89,27 @@ export function parseProfile(data: unknown): PlayerProfile | null {
   if (global) profile.globalRank = global;
   if (country) profile.countryRank = country;
   if (region && /^[a-z]{2}$/i.test(region)) profile.country = region.toUpperCase();
+  // La API no está documentada: estos datos se muestran solo si vienen con alguno de estos nombres.
+  const pp = num(p.OverallPP) ?? num(p.PP), playCount = num(p.OverallPlaycount) ?? num(p.Playcount), accuracy = num(p.OverallAccuracy);
+  if (pp) profile.pp = pp;
+  if (playCount) profile.playCount = playCount;
+  if (accuracy) profile.accuracy = accuracy <= 1 ? accuracy * 100 : accuracy;
+  const top = parseTopPlays(p.Top50Plays ?? p.TopPlays);
+  if (top.length) profile.topPlays = top;
   return profile;
+}
+
+/** De «Artista - Título (mapper) [dificultad].osu» queda «Título». */
+export const songTitle = (file: string): string => file.replace(/\.osu$/i, '').replace(/\s*\[[^\]]*\]$/, '').replace(/\s*\([^()]*\)$/, '').replace(/^.*? - /, '');
+
+export function parseTopPlays(data: unknown): TopPlay[] {
+  if (!Array.isArray(data)) return [];
+  return (data as (Record<string, unknown> | null)[]).flatMap((s) => {
+    const name = str(s?.Filename) ?? str(s?.MapTitle) ?? str(s?.title) ?? str(s?.filename);
+    if (!s || !name) return [];
+    const mods = Array.isArray(s.Mods) ? (s.Mods as { acronym?: unknown }[]).flatMap((m) => str(m?.acronym) ?? []).join('') : '';
+    return [{ title: songTitle(name), mods, pp: num(s.MapPP) ?? num(s.pp) ?? null, grade: str(s.MapRank) ?? str(s.rank) ?? '' }];
+  }).slice(0, 6);
 }
 
 async function getJson(url: string, fetcher: typeof fetch): Promise<unknown> {

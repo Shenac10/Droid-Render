@@ -1,3 +1,4 @@
+import { watchLanguage } from './i18n';
 import { loadOnlineBoard } from './replay/onlineLeaderboard';
 import { Texture } from 'pixi.js';
 import { parseBeatmap } from './beatmap/parser';
@@ -250,6 +251,7 @@ async function main(): Promise<void> {
     }
   };
 
+  watchLanguage(document.body, $<HTMLSelectElement>('lang'));
   const demo = parseBeatmap(demoBeatmapText());
   await showMap(demo, null, generateAutoplay(demo).frames);
   status.textContent = 'Mapa demo con autoplay sintético. Carga un .osz y un replay .edr/.odr.';

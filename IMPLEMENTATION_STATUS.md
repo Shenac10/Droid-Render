@@ -1,5 +1,12 @@
 # DroidRender — estado de implementación
 
+## v0.58.0 — idioma, intro y outro cpol
+
+- Idioma español/inglés en la web, el APK, Colab y Kaggle (`src/i18n.ts`).
+- Intro (jugador y mapa) y outro de resultados del estilo cpol (`src/engine/cpolCards.ts`).
+- Los notebooks usan `colab/render_opciones.mjs` del repo en vez de generarlo.
+- Pendiente: pp, partidas, precisión y mejores jugadas del perfil solo se probaron con datos simulados; sin probar en Colab real, GPU ni teléfono.
+
 ## v0.51.0 — APK, diseños cpol y marcador
 
 - Hecho: envoltorio Android (`android/`), APK en `apk/`; color del overlay cpol; tabla por score o dpp.
