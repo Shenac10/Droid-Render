@@ -17,6 +17,7 @@ import type { ResultsData } from './replay/results';
 import { parseReplayFile, replayRate, type OdrReplay } from './replay/odr';
 import { CursorTrack, FingerTrack, type ReplayFrame } from './replay/types';
 import { md5 } from './util/md5';
+import { fetchBeatmapForReplay, hasDifficulty } from './replay/beatmapFetch';
 import { setupOptionsPanel } from './settings';
 import { storyboardSetup } from './engine/storyboard';
 import { setupHudEditor } from './hudEditor';
@@ -61,6 +62,9 @@ async function main(): Promise<void> {
   let resolvedOsuBytes: Uint8Array | null = null;
   let resolvedForHash: string | null = null;
   let replay: OdrReplay | null = null;
+  // true si el mapa actual se descargó solo; uno cargado a mano nunca se sustituye.
+  let autoMap = false;
+  let loadSeq = 0;
 
   const syncAudio = (): void => {
     if (clock.playing) audio.start(clock.now(), clock.rate);
@@ -130,12 +134,30 @@ async function main(): Promise<void> {
   let onlineFor: import('./replay/odr').OdrReplay | null = null;
   let online: Awaited<ReturnType<typeof loadOnlineBoard>> | null = null;
   const refresh = async (): Promise<void> => {
+    const seq = ++loadSeq;
+    let fetchError = '';
+    const current = replay;
+    if (current && !looseOsu && (!bundle || (autoMap && !hasDifficulty(bundle, current.beatmapMD5)))) {
+      try {
+        const found = await fetchBeatmapForReplay(current.beatmapMD5, !!currentOptions().backgroundVideo, (text) => { if (seq === loadSeq) status.textContent = text; });
+        if (seq !== loadSeq) return; // mientras tanto se cargó otro archivo
+        bundle = found;
+        autoMap = true;
+      } catch (e) {
+        if (seq !== loadSeq) return;
+        bundle = null;
+        autoMap = false;
+        fetchError = `No se pudo obtener el mapa solo: ${e instanceof Error ? e.message : String(e)}. Cárgalo a mano (.osz)`;
+      }
+    }
     if (replay !== onlineFor) {
       onlineFor = replay;
       online = replay ? await loadOnlineBoard(replay) : null;
       await renderer.setOnlineBoard(online?.board ?? null);
     }
     const notes: string[] = online ? [online.note, renderer.photoNote(online.board)].filter(Boolean) : [];
+    if (seq !== loadSeq) return;
+    if (autoMap && bundle) notes.push('mapa descargado automáticamente');
     let osuBytes: Uint8Array | null = null;
 
     if (bundle) {
@@ -191,12 +213,13 @@ async function main(): Promise<void> {
       }
       if (resolvedOsuBytes) {
         osuBytes = resolvedOsuBytes;
-        notes.push('Beatmap recuperado automáticamente por MD5 (sin subir .osz)');
+        notes.push('Beatmap recuperado automáticamente por MD5 (solo el .osu: sin audio ni fondo)');
       }
     }
 
     if (!osuBytes) {
-      if (replay) notes.push('No se encontró el beatmap por MD5; puedes cargar el .osz o .osu manualmente');
+      if (fetchError) notes.push(fetchError);
+      else if (replay) notes.push('No se encontró el beatmap por MD5; puedes cargar el .osz o .osu manualmente');
       status.textContent = notes.join(' · ');
       return;
     }
@@ -300,6 +323,7 @@ async function main(): Promise<void> {
         bundle = null;
         looseOsu = data;
       }
+      autoMap = false;
       await refresh();
     } catch (e) {
       status.textContent = `No se pudo leer el beatmap: ${e instanceof Error ? e.message : String(e)}`;

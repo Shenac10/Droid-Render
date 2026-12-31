@@ -77,8 +77,8 @@
       <header id="bar">
         <span id="brand">Droid<b>Render</b></span>
         <div class="files">
-        <label class="file"><span data-empty="1 · Mapa (opcional)">1 · Mapa (opcional)</span><input id="beatmap" type="file" accept=".osz,.osu" aria-label="Beatmap opcional (.osz o .osu); se puede buscar por MD5" /></label>
-        <label class="file"><span data-empty="2 · Replay">2 · Replay</span><input id="replay" type="file" accept=".edr,.odr" aria-label="Replay (.edr o .odr)" /></label>
+        <label class="file"><span data-empty="1 · Replay">1 · Replay</span><input id="replay" type="file" accept=".edr,.odr" aria-label="Replay (.edr o .odr)" /></label>
+        <label class="file"><span data-empty="2 · Mapa (opcional)">2 · Mapa (opcional)</span><input id="beatmap" type="file" accept=".osz,.osu" aria-label="Beatmap (.osz o .osu), opcional: se descarga solo" /></label>
         <label class="file"><span data-empty="3 · Skin">3 · Skin</span><input id="skin" type="file" accept=".osk,.zip,application/zip" aria-label="Skin de osu!droid (.osk o .zip)" /></label>
         </div>
         <span class="spacer"></span>
@@ -103,7 +103,7 @@
               <label><input type="checkbox" data-option="burstEffects" /> Efectos al golpear (osu!droid)</label>
             </details>
             <details class="group"><summary>Cursor</summary>
-              <label>Cursor <select data-option="cursorStyle"><option value="danser">danser</option><option value="skin">Cursor original de mi skin</option><option value="droid">osu!droid (skin con difuminado)</option></select></label>
+              <label>Cursor <select data-option="cursorStyle"><option value="danser">danser (con tu cursor)</option><option value="skin">Mi skin (como danser)</option><option value="droid">osu!droid (skin con difuminado)</option></select></label>
               <label>Tamaño <input type="range" data-option="cursorScale" min="0.5" max="2" step="0.1" /></label>
               <label>Tamaño (cursor danser y droid) <input type="range" data-option="danserCursorSize" min="4" max="30" step="1" /></label>
               <label><input type="checkbox" data-option="cursorTrail" /> Estela</label>

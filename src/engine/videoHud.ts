@@ -2,6 +2,7 @@
  * Marcador lateral y contador de dpp como la grabación de referencia (762×428 llevada a 1280×720).
  * Todo se calcula a partir del tiempo, así que la vista previa y el video coinciden.
  */
+import { CPOL_GRADE_COLORS } from './gradeColors';
 import '@fontsource/nunito/500.css';
 import '@fontsource/nunito/700.css';
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
@@ -188,6 +189,8 @@ async function fetchImage(url: string): Promise<ImageBitmap | null> {
 }
 
 export class VideoHud {
+  /** Overlay cpol activo: letras de ranking con los colores de DroidCard. */
+  cpol = false;
   readonly boardView = new Container();
   readonly dppView = new Container();
   private readonly list = new Container();
@@ -292,7 +295,7 @@ export class VideoHud {
     }
     const grade = rival ? rival.grade ?? '' : live.grade(t);
     row.gradeText.text = grade.replace(/H$/, '');
-    row.gradeText.style.fill = GRADE_COLORS[grade] ?? 0xffffff;
+    row.gradeText.style.fill = (this.cpol ? CPOL_GRADE_COLORS : GRADE_COLORS)[grade] ?? 0xffffff;
     row.setMods(rival ? rival.mods ?? [] : live.mods);
     if (rival) {
       row.score.fixed(shortScore(rival.score));

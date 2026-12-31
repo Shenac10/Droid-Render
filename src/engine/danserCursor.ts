@@ -176,6 +176,9 @@ export interface SkinCursorInput {
   releasedAt: number | null;
 }
 
+/** Imágenes del cursor de la skin para el estilo danser; `color` tiñe la estela. */
+export interface SkinHead { cursor: Texture; middle?: Texture | undefined; rotate: boolean; centre: boolean; color: number | null }
+
 export class DanserCursor {
   private readonly pool = new Pool();
   private textures: { trail: Texture; head: Texture; top: Texture } | null = null;
@@ -186,14 +189,16 @@ export class DanserCursor {
   end(): void { this.pool.end(); }
 
   /** Cursor propio de danser (UseSkinCursor = false). */
-  drawNative(t: number, finger: number, positionAt: PositionAt, options: CursorOptions, pressedAt: number | null, releasedAt: number | null = null): void {
+  drawNative(t: number, finger: number, positionAt: PositionAt, options: CursorOptions, pressedAt: number | null, releasedAt: number | null = null, skin?: SkinHead): void {
     if (!positionAt(t)) return; // dedo levantado: no queda rastro
     this.textures ??= {
       trail: radial([[0, 0.9], [0.2, 0.83], [0.4, 0.66], [0.6, 0.43], [0.8, 0.13], [0.9, 0], [1, 0]]),
       head: radial([[0, 1], [0.4, 1], [0.5, 0.7], [0.6, 0.37], [0.7, 0.2], [0.8, 0.09], [1, 0]]),
       top: radial([[0, 1], [0.4, 0.9], [0.5, 0.1], [0.6, 0], [1, 0]]),
     };
-    const { main, glow } = cursorColors(t, finger, options);
+    const picked = cursorColors(t, finger, options);
+    // Con skin manda su color, salvo que se pida el arcoíris.
+    const { main, glow } = skin?.color != null && !options.cursorRainbow ? { main: skin.color, glow: skin.color } : picked;
     const points = options.cursorTrail ? danserTrail(t, positionAt, options.cursorTrailLength) : [];
     const n = points.length;
     const released = releasedAt !== null && pressedAt !== null && releasedAt >= pressedAt && releasedAt <= t;
@@ -208,6 +213,15 @@ export class DanserCursor {
     }
     const now = positionAt(t);
     if (!now) return;
+    if (skin) {
+      const scale = 0.625 * options.cursorScale;
+      const rotation = skin.rotate ? (t / 10000) * Math.PI * 2 : 0;
+      const anchor = skin.centre ? 0.5 : 0;
+      for (const p of cursorMotionBlur(t, positionAt)) this.pool.draw(skin.cursor, p.x, p.y, scale * expand, p.alpha, 0xffffff, false, rotation, anchor);
+      this.pool.draw(skin.cursor, now.x, now.y, scale * expand, 1, 0xffffff, false, rotation, anchor);
+      if (skin.middle) this.pool.draw(skin.middle, now.x, now.y, scale, 1, 0xffffff, false, 0, anchor);
+      return;
+    }
     for (const p of cursorMotionBlur(t, positionAt)) this.pool.draw(this.textures.head, p.x, p.y, unit, p.alpha, main);
     this.pool.draw(this.textures.head, now.x, now.y, unit, 1, main);
     this.pool.draw(this.textures.top, now.x, now.y, unit, 1, 0xffffff);

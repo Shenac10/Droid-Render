@@ -1,3 +1,4 @@
+import { skinColor } from './skinColor';
 import { VideoOverlay, type MapStats } from './videoOverlay';
 import type { StrainGraph } from '../replay/strain';
 import { applyMove, keepInside, parseMoves, type HudElement, type HudMoves } from './hudPositions';
@@ -65,6 +66,7 @@ const SLIDER_FADE_OUT_MS = 220;
 const OBJECT_LINGER_MS = 600; // un golpe tardío + 240 ms de salida
 /** `spinner-clear`: aparece en 250 ms al completar, como en osu!droid. */
 const SPINNER_CLEAR_MS = 250;
+const SNAKE_STEP_PX = 2;
 
 interface View {
   container: Container;
@@ -516,8 +518,11 @@ class SliderView implements View {
 
     if (!shape || !root || !texture) return;
 
-    const a = clamp01(from);
-    const b = Math.max(a, clamp01(to));
+    // El snaking se redibuja cada ~2 osu!px: con 120 fps y desenfoque, hacerlo en cada subfotograma no se ve y cuesta mucho.
+    const step = SNAKE_STEP_PX / Math.max(SNAKE_STEP_PX, path.length);
+    const snap = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 1 : Math.min(1, Math.round(v / step) * step));
+    const a = snap(from);
+    const b = Math.max(a, snap(to));
     const key = `${a.toFixed(4)}:${b.toFixed(4)}`;
     if (key === this.bodyLastRange) return;
     this.bodyLastRange = key;
@@ -1089,6 +1094,8 @@ export class PlayfieldRenderer {
   private readonly dark = new Graphics();
   private judgments: JudgmentEvent[] | null = null;
   private readonly popups = new Container();
+  private timing: { time: number; error: number }[] = [];
+  private timingFor: JudgmentEvent[] | null = null;
   private readonly bursts = new Container();
   private readonly followPoints = new Container();
   private readonly danserCursor = new DanserCursor();
@@ -1346,6 +1353,7 @@ export class PlayfieldRenderer {
     const me = { name: this.online?.playerName ?? this.results?.player ?? 'Tú', avatar: this.online?.playerAvatar };
     // Con el overlay, la tabla baja para dejar sitio a la gráfica.
     this.videoHud.boardView.y = g.videoOverlay ? 200 : 0;
+    this.videoHud.cpol = g.videoOverlay;
     // Los dedos ocupan el lado derecho del campo; el marcador pasa al izquierdo.
     this.videoHud.update(t, live, rivals, me, g.showDpp && !g.videoOverlay, g.leaderboardMetric);
   }
@@ -1728,8 +1736,11 @@ export class PlayfieldRenderer {
     const meterLayout = activeSkin?.hudItem('hit_error_meter') ?? HUD_DEFAULTS.hit_error_meter!;
     // Ventanas del replay (OD y mods); UR en tiempo real, como danser.
     const w = this.fx?.windows ?? { h300: 50, h100: 100, h50: 150 };
-    const timing = ev.slice(0, st.count).flatMap((e) => (e.errorMs === null || e.errorMs === undefined ? [] : [{ time: e.time, error: e.errorMs }]));
-    this.hitErrorMeter.update(timing, t, w, this.fx?.rate ?? 1, this.gameplay.showUnstableRate && !this.gameplay.videoOverlay, this.hudEditing, this.map?.breaks ?? []);
+    if (this.timingFor !== ev) {
+      this.timingFor = ev;
+      this.timing = ev.flatMap((e) => (e.errorMs === null || e.errorMs === undefined ? [] : [{ time: e.time, error: e.errorMs }]));
+    }
+    this.hitErrorMeter.update(this.timing, t, w, this.fx?.rate ?? 1, this.gameplay.showUnstableRate && !this.gameplay.videoOverlay, this.hudEditing, this.map?.breaks ?? []);
     const origin = anchorFractions(meterLayout.origin);
     const at = hudAnchorPoint(meterLayout.anchor);
     this.hitErrorMeter.view.pivot.set(meterWidth(w) * origin.x, METER_HEIGHT * origin.y);
@@ -2262,6 +2273,30 @@ export class PlayfieldRenderer {
     this.resultsScreen.update(this.gameplay.sceneStyle === 'danser' && this.timeline ? resultsAlpha(this.timeline, t) : 0);
   }
 
+  private blurTargets: { frame: RenderTexture; sum: RenderTexture; sample: Sprite; output: Sprite } | null = null;
+
+  /**
+   * Motion blur sin salir de la GPU: cada subfotograma se dibuja en una textura y se acumula en otra; el resultado
+   * queda en el canvas. Antes se copiaba cada subfotograma a un canvas 2D, que obliga a leer la GPU cada vez.
+   */
+  renderBlended(samples: readonly { time: number; alpha: number }[]): void {
+    const app = this.app;
+    if (!this.blurTargets) {
+      const options = { width: VIEW_W, height: VIEW_H, resolution: app.renderer.resolution };
+      const frame = RenderTexture.create({ ...options, antialias: true });
+      const sum = RenderTexture.create(options);
+      this.blurTargets = { frame, sum, sample: new Sprite(frame), output: new Sprite(sum) };
+    }
+    const { frame, sum, sample, output } = this.blurTargets;
+    samples.forEach(({ time, alpha }, i) => {
+      this.render(time);
+      app.renderer.render({ container: app.stage, target: frame, clear: true, clearColor: [11 / 255, 11 / 255, 18 / 255, 1] });
+      sample.alpha = i === 0 ? 1 : alpha;
+      app.renderer.render({ container: sample, target: sum, clear: i === 0 });
+    });
+    app.renderer.render({ container: output, clear: true });
+  }
+
   private drawFlashlight(t: number): void {
     const g = this.dark;
     g.clear();
@@ -2308,7 +2343,17 @@ export class PlayfieldRenderer {
         if (style === 'droid') layer.drawDroidSkin(t, positionAt, pressedAt, this.gameplay.cursorTrailLength, input);
         else layer.drawSkin(t, positionAt, pressedAt, input);
       } else if (style === 'droid') layer.drawDroid(t, id, positionAt, this.gameplay, pressedAt, releasedAt);
-      else layer.drawNative(t, id, positionAt, this.gameplay, pressedAt, releasedAt);
+      else {
+        // danser con skin: cabeza = cursor original; estela de danser con el color de la estela de la skin.
+        const color = texture ? skinColor(this.skin!.texture('cursortrail'), texture) : null;
+        layer.drawNative(t, id, positionAt, this.gameplay, pressedAt, releasedAt, texture && {
+          cursor: this.skin!.textureAt('cursor', t) ?? texture,
+          middle: this.skin!.texture('cursormiddle'),
+          rotate: this.skin!.config.cursorRotate !== false,
+          centre: this.skin!.config.cursorCentre !== false,
+          color,
+        });
+      }
     }
     layer.end();
   }
