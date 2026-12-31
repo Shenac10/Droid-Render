@@ -36,6 +36,8 @@ export interface Timeline {
   warning: Window | null;
   breaks: readonly { start: number; end: number }[];
   speed: number;
+  /** Instante en que empiezan las tarjetas cpol, o null. */
+  cardsAt: number | null;
 }
 
 export function danserTimeline(input: {
@@ -50,6 +52,8 @@ export function danserTimeline(input: {
   /** `LeadInTime` y `LeadInHold` de danser, en ms reales. */
   leadInMs?: number;
   holdMs?: number;
+  /** Duración en ms reales de las tarjetas previas; el video empieza lo bastante antes para que quepan. */
+  cardsMs?: number;
 }): Timeline {
   // Antes de que suene la canción danser cuenta en tiempo real: en ms de beatmap se multiplica por la velocidad.
   const normalIntro = -input.preempt - (input.holdMs ?? LEAD_IN_HOLD_MS) * input.rate;
@@ -65,11 +69,14 @@ export function danserTimeline(input: {
     fadeOutAt: real(hold + RESULTS_FADE_MS),
     fadeOutEnd: real(hold + 2 * RESULTS_FADE_MS),
   } : null;
-  const warning = input.warning ? warningWindow(introAt, input.rate) : null;
+  // Las tarjetas caben enteras antes del primer objeto; el aviso de epilepsia va antes que ellas.
+  const cardsAt = input.cardsMs ? Math.min(introAt - 500, input.firstTime - input.preempt - input.cardsMs * input.rate) : null;
+  const warning = input.warning ? warningWindow(cardsAt ?? introAt, input.rate) : null;
   // Sin negro inicial: el vídeo arranca en el aviso o, sin él, en el fundido de entrada del fondo.
   const lead = input.skipIntro ? 0 : (input.leadInMs ?? LEAD_IN_MS) * input.rate;
   return {
-    startMs: (warning?.start ?? introAt - 500) - lead,
+    startMs: (warning?.start ?? cardsAt ?? introAt - 500) - lead,
+    cardsAt,
     warning,
     endMs: results ? real(hold + 2 * RESULTS_FADE_MS + RESULTS_TAIL_MS) : fadeEnd,
     fadeEnd,

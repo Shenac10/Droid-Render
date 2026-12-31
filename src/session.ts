@@ -18,6 +18,7 @@ import { buildResults, type ResultsData } from './replay/results';
 import { danserTimeline, warningWindow, type Timeline } from './engine/danserTimeline';
 import type { GameplayConfig } from './engine/gameplayConfig';
 import { FingerTrack, type ReplayFrame } from './replay/types';
+import { INTRO_MS } from './engine/cpolConstants';
 import { md5 } from './util/md5';
 import { BeatmapDecoder, ModUtil } from '@rian8337/osu-base';
 import { buildStrain, type StrainGraph } from './replay/strain';
@@ -64,7 +65,7 @@ export function playbackBounds(map: Beatmap): { startMs: number; endMs: number }
 }
 
 /** Opciones que cambian cuándo empieza el vídeo. */
-export type IntroOptions = Pick<GameplayConfig, 'skipIntro' | 'epilepsyWarning' | 'leadInTime' | 'leadInHold'>;
+export type IntroOptions = Pick<GameplayConfig, 'skipIntro' | 'epilepsyWarning' | 'leadInTime' | 'leadInHold'> & Partial<Pick<GameplayConfig, 'cpolIntro'>>;
 
 /** Línea de tiempo de danser para esta escena. */
 export function sceneTimeline(map: Beatmap, fx: ModEffects, resultsSeconds: number, intro: IntroOptions): Timeline {
@@ -80,6 +81,7 @@ export function sceneTimeline(map: Beatmap, fx: ModEffects, resultsSeconds: numb
     warning: intro.epilepsyWarning,
     leadInMs: intro.leadInTime * 1000,
     holdMs: intro.leadInHold * 1000,
+    cardsMs: intro.cpolIntro ? INTRO_MS : 0,
   });
 }
 

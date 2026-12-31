@@ -117,6 +117,8 @@ public class MainActivity extends Activity {
   private class Saver {
     private Uri uri;
     private OutputStream out;
+    private boolean english;
+    @JavascriptInterface public void language(String code) { english = "en".equals(code); }
     @JavascriptInterface public boolean begin(String name, String mime) {
       if (out != null) return false;
       try {
@@ -127,7 +129,7 @@ public class MainActivity extends Activity {
         v.put("is_pending", 1);
         uri = getContentResolver().insert(Uri.parse("content://media/external/downloads"), v);
         out = getContentResolver().openOutputStream(uri);
-        toast("Guardando " + name + "…");
+        toast((english ? "Saving " : "Guardando ") + name + "…");
         return true;
       } catch (Exception e) { fail(e.toString()); return false; }
     }
@@ -141,13 +143,13 @@ public class MainActivity extends Activity {
         ContentValues v = new ContentValues();
         v.put("is_pending", 0);
         getContentResolver().update(uri, v, null, null);
-        toast("Guardado en Descargas/DroidRender");
+        toast(english ? "Saved to Downloads/DroidRender" : "Guardado en Descargas/DroidRender");
       } catch (Exception e) { fail(e.toString()); }
     }
     @JavascriptInterface public void fail(String why) {
       try { if (out != null) out.close(); if (uri != null) getContentResolver().delete(uri, null, null); } catch (Exception ignored) { }
       out = null; uri = null;
-      toast("No se pudo guardar: " + why);
+      toast((english ? "Could not save: " : "No se pudo guardar: ") + why);
     }
   }
 }
