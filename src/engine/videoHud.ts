@@ -28,7 +28,7 @@ const SWAP_MS = 170;
 const GRADE_COLORS: Record<string, number> = { X: 0xf0b45b, XH: 0xc7d0e0, S: 0xf0b45b, SH: 0xc7d0e0, A: 0x6ce5b1, B: 0x69aefc, C: 0xb48cff, D: 0xff7b93 };
 
 const text = (size: number, weight: '500' | '700', fill = 0xffffff): Text =>
-  new Text({ text: '', style: { fontFamily: 'Nunito, sans-serif', fontSize: size, fontWeight: weight, fill }, resolution: 2 });
+  new Text({ text: '', style: { fontFamily: 'DM Sans, sans-serif', fontSize: size, fontWeight: weight, fill }, resolution: 2 });
 
 /** Acorta con "..." hasta que quepa en `max` píxeles. */
 export function fitText(view: Text, value: string, max: number): void {
@@ -81,11 +81,11 @@ export class RollingText extends Container {
 
 class RowView extends Container {
   readonly bg = new Graphics();
-  readonly rank = text(13, '500');
+  readonly rank = new Text({ text: '', style: { fontFamily: 'Space Grotesk, sans-serif', fontSize: 13, fontWeight: '700', fill: 0xffffff }, resolution: 2 });
   readonly avatar = new Sprite(Texture.EMPTY);
   readonly placeholder = new Placeholder(27);
-  readonly gradeText = text(15, '700');
-  readonly playerName = text(12.5, '700');
+  readonly gradeText = new Text({ text: '', style: { fontFamily: 'Space Grotesk, sans-serif', fontSize: 15, fontWeight: '700', fill: 0xffffff }, resolution: 2 });
+  readonly playerName = new Text({ text: '', style: { fontFamily: 'Space Grotesk, sans-serif', fontSize: 12.5, fontWeight: '700', fill: 0xffffff }, resolution: 2 });
   readonly score = new RollingText(11, '500', 0xc8c8c8);
   readonly combo = new RollingText(11, '500', 0xc8c8c8);
   readonly pp = new RollingText(14, '700');

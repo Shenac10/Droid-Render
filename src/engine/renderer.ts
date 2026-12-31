@@ -1,5 +1,5 @@
 import { VideoOverlay, type MapStats } from './videoOverlay';
-import { skillCurves } from './extras';
+import type { StrainGraph } from '../replay/strain';
 import { applyMove, keepInside, parseMoves, type HudElement, type HudMoves } from './hudPositions';
 import { HitErrorMeter, METER_HEIGHT, METER_SCALE, meterWidth } from './hitErrorMeter';
 import { bpmAt, COLOR_METER_WIDTH, drawColorMeter, drawPie, notesPerSecond, StatCounter, tapsPerSecond } from './droidHud';
@@ -1108,7 +1108,7 @@ export class PlayfieldRenderer {
   private starSeries: RollingSeries | null = null;
   private finalStars: number | null = null;
   private sliderBreaks: number[] = [];
-  private curve: { map: Beatmap; value: [number[], number[], number[]] } | null = null;
+  private strainGraph: StrainGraph | null = null;
   private readonly progressMeter = new Graphics();
   private readonly pie = new Graphics();
   private readonly npsCounter = new StatCounter('Notes/sec');
@@ -1128,6 +1128,7 @@ export class PlayfieldRenderer {
   private readonly hbMarker = new Sprite();
   private readonly hbMarkerFallback = new Graphics();
   private readonly hbExplode = new Sprite();
+  private readonly hbMinimal = new Graphics();
   private stats: StatTimeline | null = null;
   private scoreSeries: RollingSeries | null = null;
   private accSeries: RollingSeries | null = null;
@@ -1154,7 +1155,7 @@ export class PlayfieldRenderer {
     this.hbExplode.anchor.set(0.5);
     this.hbFill.mask = this.hbMask;
     this.hbFillFallback.mask = this.hbMask;
-    this.healthBar.addChild(this.hbBg, this.hbBgFallback, this.hbFill, this.hbFillFallback, this.hbMask, this.hbMarkerFallback, this.hbMarker, this.hbExplode);
+    this.healthBar.addChild(this.hbBg, this.hbBgFallback, this.hbFill, this.hbFillFallback, this.hbMask, this.hbMarkerFallback, this.hbMarker, this.hbExplode, this.hbMinimal);
     this.healthBar.visible = false;
     const groups: Record<HudElement, Container[]> = {
       health: [this.healthBar],
@@ -1345,6 +1346,7 @@ export class PlayfieldRenderer {
     const me = { name: this.online?.playerName ?? this.results?.player ?? 'Tú', avatar: this.online?.playerAvatar };
     // Con el overlay, la tabla baja para dejar sitio a la gráfica.
     this.videoHud.boardView.y = g.videoOverlay ? 200 : 0;
+    // Los dedos ocupan el lado derecho del campo; el marcador pasa al izquierdo.
     this.videoHud.update(t, live, rivals, me, g.showDpp && !g.videoOverlay, g.leaderboardMetric);
   }
 
@@ -1411,7 +1413,6 @@ export class PlayfieldRenderer {
   setScene(map: Beatmap, track: CursorTrack, fingers: FingerTrack | null = null, fx: ModEffects | null = null): void {
     this.clearViews();
     this.map = map;
-    this.curve = null;
     this.track = track;
     this.fingers = fingers;
     this.applyFieldZoom();
@@ -1452,6 +1453,8 @@ export class PlayfieldRenderer {
     this.maxPpSeries = max.length ? new RollingSeries(max.map((x) => ({ time: x.time, value: x.max! })), max[0]!.max!) : null;
   }
 
+  setStrainGraph(graph: StrainGraph | null): void { this.strainGraph = graph; }
+
   setStats(tl: StatTimeline | null): void {
     // Slider break: el combo vuelve a 0 sin sumar un miss.
     this.sliderBreaks = tl ? tl.times.filter((_, i) => i > 0 && tl.snaps[i]!.combo === 0 && tl.snaps[i - 1]!.combo > 0 && tl.snaps[i]!.misses === tl.snaps[i - 1]!.misses) : [];
@@ -1465,6 +1468,8 @@ export class PlayfieldRenderer {
     this.applyHudOptions(t);
     this.drawSection(t);
     this.arrangeHud();
+    // Los dedos ocupan el lado derecho del campo; el marcador pasa al izquierdo.
+    this.videoHud.boardView.x += this.fingers ? -980 : 0;
   }
 
   /** El overlay del video sustituye a los contadores de la skin. */
@@ -1529,9 +1534,8 @@ export class PlayfieldRenderer {
     };
   }
 
-  private skillsFor(map: Beatmap): [number[], number[], number[]] {
-    if (this.curve?.map !== map) this.curve = { map, value: skillCurves(map.hitObjects) };
-    return this.curve.value;
+  private skillsFor(_map: Beatmap): [number[], number[], number[]] {
+    return this.strainGraph ? [this.strainGraph.speed, this.strainGraph.aim, this.strainGraph.reading] : [[], [], []];
   }
 
   private arrangeHud(): void {
@@ -1725,7 +1729,7 @@ export class PlayfieldRenderer {
     // Ventanas del replay (OD y mods); UR en tiempo real, como danser.
     const w = this.fx?.windows ?? { h300: 50, h100: 100, h50: 150 };
     const timing = ev.slice(0, st.count).flatMap((e) => (e.errorMs === null || e.errorMs === undefined ? [] : [{ time: e.time, error: e.errorMs }]));
-    this.hitErrorMeter.update(timing, t, w, this.fx?.rate ?? 1, this.gameplay.showUnstableRate && !this.gameplay.videoOverlay, this.hudEditing);
+    this.hitErrorMeter.update(timing, t, w, this.fx?.rate ?? 1, this.gameplay.showUnstableRate && !this.gameplay.videoOverlay, this.hudEditing, this.map?.breaks ?? []);
     const origin = anchorFractions(meterLayout.origin);
     const at = hudAnchorPoint(meterLayout.anchor);
     this.hitErrorMeter.view.pivot.set(meterWidth(w) * origin.x, METER_HEIGHT * origin.y);
@@ -1824,6 +1828,19 @@ export class PlayfieldRenderer {
     const s = healthBarState(tl, t, rate, map.breaks);
     bar.visible = s.visible;
     if (!s.visible) return;
+    if (this.gameplay.healthBarStyle === 'minimal') {
+      for (const item of [this.hbBg, this.hbBgFallback, this.hbFill, this.hbFillFallback, this.hbMask, this.hbMarkerFallback, this.hbMarker, this.hbExplode]) item.visible = false;
+      const width = 240, height = 5, x = 0, y = 0;
+      const color = s.hp < 0.2 ? 0xff647c : s.hp < 0.5 ? 0xf0b45b : 0xf3f4f8;
+      this.hbMinimal.clear().roundRect(x, y, width, height, 3).fill({ color: 0xffffff, alpha: 0.18 });
+      if (s.fill > 0.001) this.hbMinimal.roundRect(x, y, width * s.fill, height, 3).fill({ color, alpha: 0.96 });
+      this.hbMinimal.circle(x + width * s.fill, y + height / 2, 3.5 * s.bulge).fill(color);
+      bar.pivot.set(width / 2, height / 2);
+      bar.position.set(640, 24);
+      bar.scale.set(1);
+      return;
+    }
+    this.hbMinimal.clear();
 
     const skin = this.skin;
     const bgTex = skin?.texture('scorebarbg');
@@ -2190,7 +2207,7 @@ export class PlayfieldRenderer {
     const map = this.map;
     const score = this.scoreSeries?.at(t) ?? 0;
     this.extras.render(t, this.gameplay, map ? {
-      map, score, online: this.online, radius: this.radius, events: this.judgments ?? [],
+      map, score, online: this.online, radius: this.radius, events: this.judgments ?? [], strain: this.strainGraph,
       cursorAt: (time, x, y) => {
         const all = this.fingers
           ? Array.from({ length: this.fingers.count }, (_, id) => this.fingers!.fingerAt(id, time))

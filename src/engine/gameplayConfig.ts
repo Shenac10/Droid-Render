@@ -43,6 +43,8 @@ export interface GameplayConfig {
   /** Cuerpo de slider: danser o skin/mapa. 'video' dibuja también círculos, bola y flechas como la grabación de referencia. */
   sliderStyle: 'danser' | 'skin' | 'video';
   colorStyle: 'rainbow' | 'skin';
+  /** Diseño de la barra de vida: recursos de la skin o versión clean. */
+  healthBarStyle: 'skin' | 'minimal';
   danserCursorSize: number;
   /** Escala visual de los círculos y sliders del campo. */
   hitCircleScale: number;
@@ -158,6 +160,7 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   cursorStyle: 'danser',
   sliderStyle: 'skin',
   colorStyle: 'skin',
+  healthBarStyle: 'skin',
   danserCursorSize: 12,
   hitCircleScale: 0.9,
   cursorTrailLength: 1,

@@ -58,6 +58,8 @@ async function main(): Promise<void> {
   // Fuentes cargadas por el usuario
   let bundle: OszContents | null = null;
   let looseOsu: Uint8Array | null = null;
+  let resolvedOsuBytes: Uint8Array | null = null;
+  let resolvedForHash: string | null = null;
   let replay: OdrReplay | null = null;
 
   const syncAudio = (): void => {
@@ -171,8 +173,30 @@ async function main(): Promise<void> {
       clock.setRate(rate);
     }
 
+    if (!osuBytes && replay) {
+      const hash = replay.beatmapMD5.toLowerCase();
+      if (resolvedForHash !== hash) {
+        resolvedForHash = hash;
+        resolvedOsuBytes = null;
+        try {
+          status.textContent = 'Buscando el beatmap por MD5…';
+          const response = await fetch(`https://mirror.hinamizawa.ai/v3/osu/beatmaps/osu/by-md5/${encodeURIComponent(hash)}`, { signal: AbortSignal.timeout(12_000) });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const downloaded = new Uint8Array(await response.arrayBuffer());
+          if (md5(downloaded).toLowerCase() !== hash) throw new Error('El MD5 del archivo descargado no coincide');
+          resolvedOsuBytes = downloaded;
+        } catch (error) {
+          console.warn('No se pudo resolver el beatmap por MD5:', error);
+        }
+      }
+      if (resolvedOsuBytes) {
+        osuBytes = resolvedOsuBytes;
+        notes.push('Beatmap recuperado automáticamente por MD5 (sin subir .osz)');
+      }
+    }
+
     if (!osuBytes) {
-      if (replay) notes.push('Falta cargar el beatmap (.osz) de este replay');
+      if (replay) notes.push('No se encontró el beatmap por MD5; puedes cargar el .osz o .osu manualmente');
       status.textContent = notes.join(' · ');
       return;
     }
@@ -192,6 +216,7 @@ async function main(): Promise<void> {
     await showMap(m, bundle, scene.frames, scene.fingers, fx, scene.results);
     renderer.setJudgments(scene.judgments);
     renderer.setStats(scene.stats);
+    renderer.setStrainGraph(scene.strain);
     renderer.setPp(scene.pp);
     renderer.setSections(scene.sections);
     soundSchedule = scene.soundSchedule;
@@ -237,7 +262,7 @@ async function main(): Promise<void> {
     status,
     // Exportar no debe competir con la reproducción en vivo (audio y hitsounds).
     beforeStart: () => { clock.pause(); skin?.stopAllSliderLoops(); audio.stop(); },
-    getSources: () => (bundle || looseOsu ? { bundle, looseOsu, replay, online: online?.board, skinBytes, mods: forcedMods, options: currentOptions() } : null),
+    getSources: () => (bundle || looseOsu || resolvedOsuBytes ? { bundle, looseOsu: looseOsu ?? resolvedOsuBytes, replay, online: online?.board, skinBytes, mods: forcedMods, options: currentOptions() } : null),
   });
 
   $('play').addEventListener('click', () => {

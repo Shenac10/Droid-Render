@@ -65,11 +65,27 @@ export class HitErrorMeter {
   }
 
   /** Dibuja en coordenadas locales (0,0)-(`meterWidth`, `METER_HEIGHT`). `hold` la mantiene visible al editar. */
-  update(hits: readonly TimingHit[], t: number, w: Windows, rate: number, showUr: boolean, hold = false): void {
+  update(hits: readonly TimingHit[], t: number, w: Windows, rate: number, showUr: boolean, hold = false, breaks: readonly { start: number; end: number }[] = []): void {
     const s = meterState(hits, t, w, rate);
+    const fadeMs = 180 * rate;
+    let breakAlpha = 1;
+    for (const b of breaks) {
+      if (t >= b.start && t < b.end) {
+        breakAlpha = t < b.start + fadeMs ? 1 - (t - b.start) / fadeMs : 0;
+        break;
+      }
+      if (t >= b.end && t < b.end + fadeMs) {
+        breakAlpha = Math.min(breakAlpha, (t - b.end) / fadeMs);
+      }
+    }
     const width = meterWidth(w), mid = width / 2, y = METER_HEIGHT / 2;
-    this.view.alpha = hold ? 1 : s.alpha;
-    this.base.clear().rect(0, 0, width, METER_HEIGHT).fill({ color: 0x000000, alpha: 0.6 });
+    const lastHit = hits.length ? hits[hits.length - 1]!.time : -Infinity;
+    const lastBreakEnd = breaks.reduce((latest, b) => b.end <= t ? Math.max(latest, b.end) : latest, -Infinity);
+    const afterBreakIdle = (t - lastBreakEnd) / rate;
+    const afterBreakAlpha = afterBreakIdle <= 4000 ? 1 : 1 - Math.min(1, (afterBreakIdle - 4000) / 1000) ** 2;
+    const idleAlpha = lastBreakEnd > lastHit ? afterBreakAlpha : s.alpha;
+    this.view.alpha = hold ? 1 : idleAlpha * breakAlpha;
+    this.base.clear();
     [w.h50, w.h100, w.h300].forEach((ms, i) => {
       this.base.rect(mid - ms * UNIT, y - BAR / 2, ms * UNIT * 2, BAR).fill(COLORS[2 - i]!);
     });

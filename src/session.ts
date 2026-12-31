@@ -19,6 +19,8 @@ import { danserTimeline, warningWindow, type Timeline } from './engine/danserTim
 import type { GameplayConfig } from './engine/gameplayConfig';
 import { FingerTrack, type ReplayFrame } from './replay/types';
 import { md5 } from './util/md5';
+import { BeatmapDecoder, ModUtil } from '@rian8337/osu-base';
+import { buildStrain, type StrainGraph } from './replay/strain';
 
 export type SoundScheduleKind = 'head' | 'tick' | 'edge' | 'spinnerStart' | 'spinnerBonus' | 'sectionPass' | 'sectionFail' | 'comboBreak' | 'storyboard';
 
@@ -43,6 +45,8 @@ export interface SessionScene {
   stats: StatTimeline | null;
   /** dpp tras cada objeto (`HUDPPCounter`); null sin replay o si la librería de dificultad falla. */
   pp: PpTimeline | null;
+  /** Curvas oficiales de strain (speed, aim y reading), normalizadas para la gráfica. */
+  strain: StrainGraph | null;
   /** Pantalla de resultados; null sin replay que coincida con el mapa. */
   results: ResultsData | null;
   soundSchedule: SoundScheduleEvent[];
@@ -176,6 +180,11 @@ export function buildScene(osuBytes: Uint8Array, replay: OdrReplay | null, mods:
   const computed = computeModEffects(base.difficulty, mods);
   // Gameplay (radio, stacks, tiempos, approach y ventanas) desde la librería oficial; sin ella, se usan los cálculos de respaldo.
   const layout = officialLayout(osuText, mods);
+  let strain: StrainGraph | null = null;
+  try {
+    const officialMap = new BeatmapDecoder().decode(osuText).result;
+    strain = buildStrain(officialMap, ModUtil.deserializeMods(mods as Parameters<typeof ModUtil.deserializeMods>[0]));
+  } catch { /* la escena puede seguir aunque el cálculo de strain falle */ }
   const fx: ModEffects = layout ? {
     ...computed,
     radius: layout.radius,
@@ -216,6 +225,7 @@ export function buildScene(osuBytes: Uint8Array, replay: OdrReplay | null, mods:
     judgments,
     stats,
     pp,
+    strain,
     results: stats && replay ? buildResults(map, replay, mods, fx.rate, stats, pp) : null,
     soundSchedule: [...buildSoundSchedule(map, judgments), ...sectionSounds, ...comboBreakSounds].sort((a, b) => a.time - b.time),
     notes,

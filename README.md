@@ -10,8 +10,8 @@ Convierte tus replays de osu!droid en video, con un estilo inspirado en danser.
 2. Ve a **Entorno de ejecución → Cambiar tipo de entorno → GPU T4**.
 3. Toca ▶ en cada paso, en orden:
    - Preparar (tarda unos minutos)
-   - Subir el mapa (`.osz` / `.osu`)
    - Subir el replay (`.edr` / `.odr`)
+   - Opcional: subir el mapa (`.osz` / `.osu`). Si no lo subes, DroidRender intenta recuperar el archivo `.osu` por el MD5 del replay. Para música, fondo, storyboard y vídeo del mapa, sí necesitas el `.osz`.
    - Subir una skin (`.osk` / `.zip`), opcional
    - Elegir las opciones
    - Ver una vista previa

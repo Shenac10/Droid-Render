@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#101014" />
     <title>DroidRender — osu!droid replay renderer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
     <style>
       :root { --bg: #0b0b10; --panel: #15151d; --line: #2b2b38; --text: #ececf4; --muted: #a2a2b4; --accent: #ff6fa5; }
       * { box-sizing: border-box; }
@@ -74,7 +77,7 @@
       <header id="bar">
         <span id="brand">Droid<b>Render</b></span>
         <div class="files">
-        <label class="file"><span data-empty="1 · Beatmap">1 · Beatmap</span><input id="beatmap" type="file" accept=".osz,.osu" aria-label="Beatmap (.osz o .osu)" /></label>
+        <label class="file"><span data-empty="1 · Mapa (opcional)">1 · Mapa (opcional)</span><input id="beatmap" type="file" accept=".osz,.osu" aria-label="Beatmap opcional (.osz o .osu); se puede buscar por MD5" /></label>
         <label class="file"><span data-empty="2 · Replay">2 · Replay</span><input id="replay" type="file" accept=".edr,.odr" aria-label="Replay (.edr o .odr)" /></label>
         <label class="file"><span data-empty="3 · Skin">3 · Skin</span><input id="skin" type="file" accept=".osk,.zip,application/zip" aria-label="Skin de osu!droid (.osk o .zip)" /></label>
         </div>
@@ -100,7 +103,7 @@
               <label><input type="checkbox" data-option="burstEffects" /> Efectos al golpear (osu!droid)</label>
             </details>
             <details class="group"><summary>Cursor</summary>
-              <label>Cursor <select data-option="cursorStyle"><option value="danser">danser</option><option value="skin">Mi skin (como danser)</option><option value="droid">osu!droid (skin con difuminado)</option></select></label>
+              <label>Cursor <select data-option="cursorStyle"><option value="danser">danser</option><option value="skin">Cursor original de mi skin</option><option value="droid">osu!droid (skin con difuminado)</option></select></label>
               <label>Tamaño <input type="range" data-option="cursorScale" min="0.5" max="2" step="0.1" /></label>
               <label>Tamaño (cursor danser y droid) <input type="range" data-option="danserCursorSize" min="4" max="30" step="1" /></label>
               <label><input type="checkbox" data-option="cursorTrail" /> Estela</label>
@@ -118,6 +121,7 @@
               <label><input type="checkbox" data-option="showScore" /> Puntuación y precisión</label>
               <label><input type="checkbox" data-option="showComboCounter" /> Contador de combo</label>
               <label><input type="checkbox" data-option="showHPBar" /> Barra de vida</label>
+              <label>Diseño de barra de vida <select data-option="healthBarStyle"><option value="skin">Skin original</option><option value="minimal">Clean / minimalista</option></select></label>
               <label><input type="checkbox" data-option="showPPCounter" /> Contador de PP (si la skin lo define)</label>
               <label><input type="checkbox" data-option="showDpp" /> Contador de dpp</label>
               <label><input type="checkbox" data-option="showHitErrorMeter" /> Medidor de error</label>
@@ -154,7 +158,7 @@
               <label><input type="checkbox" data-option="leaderboard" /> Marcador lateral</label>
               <label>Orden del marcador <select data-option="leaderboardMetric"><option value="score">Score</option><option value="dpp">DPP</option></select></label>
               <label>Rivales (nombre puntuación) <textarea data-option="rivals" rows="3"></textarea></label>
-              <label><input type="checkbox" data-option="strainGraph" /> Gráfica Speed / Aim / Reading (aprox.)</label>
+              <label><input type="checkbox" data-option="strainGraph" /> Gráfica strain real (Speed / Aim / Reading)</label>
               <label><input type="checkbox" data-option="aimError" /> Aim error</label>
               <label><input type="checkbox" data-option="ripples" /> Ripples</label>
               <label><input type="checkbox" data-option="beatPulse" /> Latido al ritmo</label>
