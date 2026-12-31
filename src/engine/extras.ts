@@ -4,10 +4,11 @@ import type { Beatmap } from '../beatmap/types';
 import type { JudgmentEvent } from '../replay/judgments';
 import type { GameplayConfig } from './gameplayConfig';
 import type { OnlineBoard } from '../replay/onlineLeaderboard';
+import type { StrainGraph } from '../replay/strain';
 
 export interface ExtrasState {
   online?: OnlineBoard | null;
-  map: Beatmap; events: JudgmentEvent[]; score: number; radius: number;
+  map: Beatmap; events: JudgmentEvent[]; score: number; radius: number; strain: StrainGraph | null;
   cursorAt: (time: number, x: number, y: number) => { x: number; y: number } | null;
   toScreen: (x: number, y: number) => { x: number; y: number };
 }
@@ -65,7 +66,6 @@ export class Extras {
   readonly aimView = new Graphics();
   readonly strainView = new Graphics();
   private readonly skillLegend = new Container();
-  private curve: { map: Beatmap; values: [number[], number[], number[]] } | null = null;
   constructor() {
     this.view.addChild(this.g);
     const labels = [{ text: 'SPEED', color: 0x66ccff }, { text: 'AIM', color: 0x70e0a0 }, { text: 'READING', color: 0xf0b45b }];
@@ -110,13 +110,14 @@ export class Extras {
       }
     }
     if (cfg.strainGraph) {
-      if (this.curve?.map !== s.map) this.curve = { map: s.map, values: skillCurves(objects) };
       const progress = (t - first) / Math.max(1, objects[objects.length - 1]!.time - first);
-      const [speed, aim, reading] = this.curve.values;
+      const { speed, aim, reading } = s.strain ?? { speed: [], aim: [], reading: [] };
       const colors = [0x66ccff, 0x70e0a0, 0xf0b45b];
       [speed, aim, reading].forEach((values, series) => {
+        if (!values.length) return;
+        const step = values.length > 1 ? 600 / (values.length - 1) : 0;
         this.strainView.moveTo(340, 680 - values[0]! * 50);
-        values.forEach((v, i) => this.strainView.lineTo(340 + i * 6, 680 - v * 50));
+        values.forEach((v, i) => this.strainView.lineTo(340 + i * step, 680 - v * 50));
         this.strainView.stroke({ width: 2, color: colors[series]!, alpha: 0.82 });
       });
       this.strainView.rect(340, 684, 600, 2).fill({ color: 0xffffff, alpha: 0.18 });
