@@ -1,6 +1,6 @@
 {
   "name": "droidrender",
-  "version": "0.51.0",
+  "version": "0.52.0",
   "private": true,
   "type": "module",
   "description": "Renderizador web de replays de osu!droid al estilo danser",

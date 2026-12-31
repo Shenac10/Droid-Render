@@ -1355,9 +1355,12 @@ export class PlayfieldRenderer {
     const me = { name: this.online?.playerName ?? this.results?.player ?? 'Tú', avatar: this.online?.playerAvatar };
     // Los dedos ocupan el lado derecho del campo; el marcador pasa al izquierdo.
     // Se asigna (no se acumula): sumarlo en cada fotograma lo sacaba de la pantalla.
-    this.videoHud.boardView.x = this.fingers ? -980 : 0;
+    // El de danser va siempre pegado a la izquierda.
+    const danserBoard = g.leaderboardStyle === 'danser';
+    this.videoHud.style = g.leaderboardStyle;
+    this.videoHud.boardView.x = this.fingers && !danserBoard ? -980 : 0;
     // Con el overlay, la tabla baja para dejar sitio a la gráfica.
-    this.videoHud.boardView.y = g.videoOverlay ? 200 : 0;
+    this.videoHud.boardView.y = danserBoard ? (g.videoOverlay ? 302 : 190) : g.videoOverlay ? 200 : 0;
     this.videoHud.cpol = g.videoOverlay;
     // Los dedos ocupan el lado derecho del campo; el marcador pasa al izquierdo.
     this.videoHud.update(t, live, rivals, me, g.showDpp && !g.videoOverlay, g.leaderboardMetric);

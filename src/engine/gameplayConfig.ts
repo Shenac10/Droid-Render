@@ -110,6 +110,7 @@ export interface GameplayConfig {
   leaderboard: boolean;
   /** Métrica usada para ordenar la tabla del mapa. */
   leaderboardMetric: 'score' | 'dpp';
+  leaderboardStyle: 'cards' | 'danser';
   strainGraph: boolean;
   aimError: boolean;
   ripples: boolean;
@@ -214,6 +215,7 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   followPoints: true,
   leaderboard: true,
   leaderboardMetric: 'score',
+  leaderboardStyle: 'cards',
   strainGraph: false,
   aimError: false,
   ripples: false,
