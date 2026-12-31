@@ -1,5 +1,6 @@
 import { VideoOverlay, type MapStats } from './videoOverlay';
 import { skillCurves } from './extras';
+import type { StrainGraph } from '../replay/strain';
 import { applyMove, keepInside, parseMoves, type HudElement, type HudMoves } from './hudPositions';
 import { HitErrorMeter, METER_HEIGHT, METER_SCALE, meterWidth } from './hitErrorMeter';
 import { bpmAt, COLOR_METER_WIDTH, drawColorMeter, drawPie, notesPerSecond, StatCounter, tapsPerSecond } from './droidHud';
@@ -1108,7 +1109,8 @@ export class PlayfieldRenderer {
   private starSeries: RollingSeries | null = null;
   private finalStars: number | null = null;
   private sliderBreaks: number[] = [];
-  private curve: { map: Beatmap; value: [number[], number[], number[]] } | null = null;
+  private curve: { map: Beatmap; value: [number[], number[], number[]] } } | null = null;
+  private strainGraph: StrainGraph | null = null;
   private readonly progressMeter = new Graphics();
   private readonly pie = new Graphics();
   private readonly npsCounter = new StatCounter('Notes/sec');
@@ -1455,6 +1457,8 @@ export class PlayfieldRenderer {
     this.maxPpSeries = max.length ? new RollingSeries(max.map((x) => ({ time: x.time, value: x.max! })), max[0]!.max!) : null;
   }
 
+  setStrainGraph(graph: StrainGraph | null): void { this.strainGraph = graph; this.curve = null; }
+
   setStats(tl: StatTimeline | null): void {
     // Slider break: el combo vuelve a 0 sin sumar un miss.
     this.sliderBreaks = tl ? tl.times.filter((_, i) => i > 0 && tl.snaps[i]!.combo === 0 && tl.snaps[i - 1]!.combo > 0 && tl.snaps[i]!.misses === tl.snaps[i - 1]!.misses) : [];
@@ -1533,6 +1537,7 @@ export class PlayfieldRenderer {
   }
 
   private skillsFor(map: Beatmap): [number[], number[], number[]] {
+    if (this.strainGraph) return [this.strainGraph.speed, this.strainGraph.aim, this.strainGraph.reading];
     if (this.curve?.map !== map) this.curve = { map, value: skillCurves(map.hitObjects) };
     return this.curve.value;
   }
@@ -2206,7 +2211,7 @@ export class PlayfieldRenderer {
     const map = this.map;
     const score = this.scoreSeries?.at(t) ?? 0;
     this.extras.render(t, this.gameplay, map ? {
-      map, score, online: this.online, radius: this.radius, events: this.judgments ?? [],
+      map, score, online: this.online, radius: this.radius, events: this.judgments ?? [], strain: this.strainGraph,
       cursorAt: (time, x, y) => {
         const all = this.fingers
           ? Array.from({ length: this.fingers.count }, (_, id) => this.fingers!.fingerAt(id, time))
