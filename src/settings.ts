@@ -3,7 +3,7 @@ import { gameplayConfig, type GameplayConfig } from './engine/gameplayConfig';
 
 export const OPTION_KEYS = [
   'animationStyle', 'cursorStyle', 'sliderStyle', 'colorStyle', 'healthBarStyle', 'cpolHpStyle', 'cpolColor', 'danserCursorSize', 'hitCircleScale', 'cursorTrailLength', 'cursorGlow',
-  'cursorRainbow', 'cursorHue', 'cursorExpand', 'cursorSmoothing', 'sceneStyle', 'danserDim', 'resultsTime', 'showResults', 'fadeOutAtEnd', 'cursorTrailBlur', 'snakingInSliders', 'snakingOutSliders', 'followPoints', 'leaderboard', 'leaderboardMetric', 'strainGraph', 'aimError', 'ripples', 'beatPulse', 'logo', 'epilepsyWarning', 'leadInTime', 'leadInHold', 'rivals', 'backgroundVideo', 'sliderMerge', 'storyboard', 'burstEffects',
+  'cursorRainbow', 'cursorHue', 'cursorExpand', 'cursorSmoothing', 'sceneStyle', 'danserDim', 'resultsTime', 'showResults', 'fadeOutAtEnd', 'cursorTrailBlur', 'snakingInSliders', 'snakingOutSliders', 'followPoints', 'leaderboard', 'leaderboardMetric', 'leaderboardStyle', 'leaderboardSide', 'warningArrows', 'strainGraph', 'aimError', 'ripples', 'beatPulse', 'logo', 'epilepsyWarning', 'leadInTime', 'leadInHold', 'rivals', 'backgroundVideo', 'sliderMerge', 'storyboard', 'burstEffects',
   'backgroundBrightness',
   'showScore', 'showHPBar', 'showComboCounter', 'showPPCounter', 'showHitErrorMeter', 'showUnstableRate', 'showProgressBar', 'drawComboNumbers', 'cursorTrail', 'cursorLongTrail', 'bgParallax', 'useSkinHitsounds', 'showMods', 'showMapStats', 'showHitCounter', 'showNps', 'showBpm', 'showTps', 'showColorMeter', 'showDpp', 'showKeyOverlay', 'skipIntro', 'cursorScale', 'introDim', 'breakDim', 'globalVolume', 'musicVolume', 'hitsoundVolume', 'useParticles', 'displayPlayfieldBorder', 'showSectionResult', 'spinnerStyle', 'fitFingers', 'hudPositions', 'videoOverlay',
 ] as const satisfies readonly (keyof GameplayConfig)[];
@@ -11,8 +11,8 @@ export type RenderOptions = Partial<Pick<GameplayConfig, (typeof OPTION_KEYS)[nu
 
 export const PRESETS: Record<'skin' | 'danser' | 'droid' | 'video', RenderOptions> = {
   skin: {}, // predeterminado: tu skin intacta, con animaciones y cursor de danser
-  danser: { sliderStyle: 'danser', colorStyle: 'rainbow' },
-  video: { sliderStyle: 'video', cursorStyle: 'droid', leaderboard: true, leaderboardMetric: 'dpp', showDpp: true, videoOverlay: true, showMods: true, logo: false, epilepsyWarning: false, showResults: false },
+  danser: { sliderStyle: 'danser', colorStyle: 'rainbow', leaderboardStyle: 'danser' },
+  video: { sliderStyle: 'video', cursorStyle: 'droid', leaderboard: true, leaderboardMetric: 'dpp', showDpp: true, videoOverlay: true, showMods: true, logo: false, epilepsyWarning: false, showResults: false, warningArrows: false },
   droid: { sceneStyle: 'droid', animationStyle: 'droid', cursorStyle: 'droid', followPoints: false },
 };
 
