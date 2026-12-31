@@ -40,7 +40,6 @@ import { danserCircle, danserFollowPoints, danserFollowState, danserJudgement, d
 import { Intro, beatAt } from './intro';
 import { backgroundAlpha, cursorAlpha, gameAlpha, hudAlpha, logoAlpha, parallaxOffset, resultsAlpha, warningAlpha, warningWindow, PARALLAX_AMOUNT, type Timeline } from './danserTimeline';
 import { ResultsScreen } from './resultsScreen';
-import { CpolIntro, CpolOutro, type CardData } from './cpolCards';
 import { tr } from '../i18n';
 import type { ResultsData } from '../replay/results';
 import { DanserCursor, hsv, type PositionAt } from './danserCursor';
@@ -1067,10 +1066,6 @@ export class PlayfieldRenderer {
   private timeline: Timeline | null = null;
   private results: ResultsData | null = null;
   private readonly resultsScreen = new ResultsScreen();
-  private readonly cpolIntro = new CpolIntro();
-  private readonly cpolOutro = new CpolOutro();
-  private bgImage: Texture | null = null;
-  private cardsKey = '';
   private readonly extraHud = new ExtraHud();
   private readonly border = new Graphics();
   private readonly sectionSprite = new Sprite();
@@ -1212,7 +1207,7 @@ export class PlayfieldRenderer {
     this.urText.visible = false;
     this.avgOffsetText.visible = false;
     this.dark.visible = false;
-    app.stage.addChild(this.bg, this.field, this.dark, this.skinOverlay, this.hud, this.cursorLayer, this.resultsScreen.view, this.overlay.screen, this.cpolOutro.view, this.cpolIntro.view);
+    app.stage.addChild(this.bg, this.field, this.dark, this.skinOverlay, this.hud, this.cursorLayer, this.resultsScreen.view, this.overlay.screen);
   }
 
   /**
@@ -1434,7 +1429,6 @@ export class PlayfieldRenderer {
 
   setBackground(texture: Texture | null): void {
     this.bgAccent = texture ? accentFrom(texture.source.resource) : null;
-    this.bgImage = texture;
     this.resultsScreen.setBackground(texture);
     if (!texture) {
       this.bg.visible = false;
@@ -1561,45 +1555,6 @@ export class PlayfieldRenderer {
       fingers: this.fingers,
       show: { score: g.showScore, hp: g.showHPBar, combo: g.showComboCounter, pp: g.showPPCounter, ur: g.showUnstableRate, keys: g.showKeyOverlay, graph: g.showProgressBar, mapStats: g.showMapStats },
     });
-  }
-
-  /** Intro y outro cpol. */
-  private drawCards(t: number, map: Beatmap, outroAt: number | null): void {
-    const timeline = this.gameplay.sceneStyle === 'danser' ? this.timeline : null;
-    const rate = this.fx?.rate ?? 1;
-    const intro = timeline && timeline.cardsAt !== null ? (t - timeline.cardsAt) / rate : null;
-    const ending = outroAt === null ? null : (t - outroAt) / rate;
-    if (intro !== null || ending !== null) this.refreshCards(map);
-    this.cpolIntro.update(intro);
-    this.cpolOutro.update(ending);
-  }
-
-  /** Las tarjetas solo se reconstruyen cuando cambian sus datos (p. ej. al llegar las fotos). */
-  private refreshCards(map: Beatmap): void {
-    const board = this.online;
-    const profile = board?.profile;
-    const data: CardData = {
-      ...this.mapStats(map),
-      player: board?.playerName ?? this.results?.player ?? 'Autoplay',
-      avatar: this.videoHud.avatar(board?.playerAvatar),
-      flag: this.videoHud.flag(profile?.country),
-      countryRank: profile?.countryRank ?? null,
-      globalRank: profile?.globalRank ?? null,
-      pp: profile?.pp ?? null,
-      playCount: profile?.playCount ?? null,
-      accuracy: profile?.accuracy ?? null,
-      topPlays: profile?.topPlays ?? [],
-      title: map.title, version: map.version, artist: map.artist, creator: map.creator,
-      bpm: bpmAt(map.timingPoints, map.hitObjects[0]?.time ?? 0, this.fx?.rate ?? 1),
-      background: this.bgImage,
-      accent: this.overlayAccent(),
-    };
-    const key = [data.player, !!data.avatar, !!data.flag, data.globalRank, data.pp, data.title, data.version, data.cs, data.ar, data.stars, data.background?.uid, data.accent, this.results?.score, tr('Partidas')].join('|');
-    if (key === this.cardsKey) return;
-    this.cardsKey = key;
-    this.cpolIntro.set(data);
-    this.cpolOutro.set(data);
-    this.cpolOutro.setResults(this.results);
   }
 
   /** CS/AR/OD/HP ya con los mods, para la franja final. */
@@ -2345,10 +2300,8 @@ export class PlayfieldRenderer {
     this.drawFlashlight(t);
     this.drawExtras(t);
     this.drawIntro(t, map);
-    const cards = this.gameplay.sceneStyle === 'danser' ? this.timeline : null;
-    const outro = cards?.results && this.gameplay.cpolOutro && this.results ? cards.results : null;
-    this.resultsScreen.update(cards && !outro ? resultsAlpha(cards, t) : 0);
-    this.drawCards(t, map, outro?.at ?? null);
+    const results = this.gameplay.sceneStyle === 'danser' ? this.timeline : null;
+    this.resultsScreen.update(results ? resultsAlpha(results, t) : 0);
   }
 
   private blurTargets: { frame: RenderTexture; sum: RenderTexture; sample: Sprite; output: Sprite } | null = null;

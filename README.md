@@ -15,7 +15,6 @@ Convierte tus replays de osu!droid en video, con estilo danser, osu!droid o cpol
 - **HUD:** cada elemento se activa o desactiva; con **Mover elementos** se cambia su posición, tamaño y transparencia.
 - **Overlay cpol:** diseño Original o Barras, y varios colores.
 - **Marcador lateral:** Tarjetas cpol, Clásico o Danser, ordenado por score o dpp, a la izquierda o a la derecha.
-- **Intro y outro cpol:** tarjetas del jugador y del mapa, y resultados animados. Vienen activados en el preajuste **Estilo cpol** (escena danser).
 - **Extras:** flechas de aviso, gráfica de strain, aim error, storyboard, video de fondo y pantalla de resultados.
 - **Video:** de 1 a 240 FPS, desenfoque de movimiento y volumen de música y hitsounds.
 

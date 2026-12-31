@@ -26,6 +26,8 @@ const PITCH = 43.7;
 const LEFT = 1026;
 const WIDTH = 200;
 const SWAP_MS = 500;
+/** Cambio de puesto de las tarjetas cpol, como en v0.51.0. */
+const CPOL_SWAP_MS = 170;
 /** Tarjeta de 244×40 centrada en la fila, con el lado interior inclinado como los paneles de la vida cpol. */
 const PANEL_W = 244;
 const PANEL_SHAPE = [{ x: -4, y: -20 }, { x: PANEL_W, y: -20 }, { x: PANEL_W, y: 20 }, { x: 10, y: 20 }];
@@ -386,18 +388,19 @@ export class VideoHud {
       while (i < sorted.length && Math.round(key(sorted[i]!)) >= mine) i++;
       return i;
     };
-    const rank = transition(rankAt, t, SWAP_MS);
+    // `panels` = tarjetas de danser (recorren la lista); sin paneles = tarjetas cpol (cambio directo).
+    const rank = transition(rankAt, t, this.panels ? SWAP_MS : CPOL_SWAP_MS);
     const total = sorted.length + 1;
     const startFor = (mine: number): number => Math.max(0, Math.min(mine - (ROWS - 1), total - ROWS));
-    const e = easeInOut(rank.p);
+    const e = this.panels ? easeInOut(rank.p) : 1 - (1 - rank.p) ** 2;
     const start = startFor(rank.value);
     const prevStart = startFor(rank.prev);
     /** Posición (0 = arriba) del rival `i` o de la fila propia cuando yo ocupo `mine`. */
     const slot = (i: number | null, mine: number): number => (i === null ? mine : i < mine ? i : i + 1);
     // Fuera de los primeros puestos, cada adelantamiento recorre la lista; arriba, la tarjeta sube con un pulso.
     const from = rankAt(t - REEL_MS);
-    const reel = from !== rankAt(t) && Math.max(from, rankAt(t)) >= ROWS ? reelPlace(rankAt, t) : null;
-    const passed = lastGain(rankAt, t);
+    const reel = this.panels && from !== rankAt(t) && Math.max(from, rankAt(t)) >= ROWS ? reelPlace(rankAt, t) : null;
+    const passed = this.panels ? lastGain(rankAt, t) : null;
     const gain = passed && passed.from >= ROWS ? passed : null;
     let used = 0;
     const entries: (number | null)[] = [...sorted.keys(), null];
@@ -430,7 +433,7 @@ export class VideoHud {
       row.setBadge(i === null ? gain : null, this.left);
       // Al adelantar, la tarjeta propia da un pulso (crece y destella).
       row.scale.set(1);
-      if (i === null && reel === null && !gain) {
+      if (this.panels && i === null && reel === null && !gain) {
         const climb = transition(rankAt, t, PULSE_MS);
         if (climb.value < climb.prev && climb.p < 1) {
           const k = Math.sin(Math.PI * climb.p);

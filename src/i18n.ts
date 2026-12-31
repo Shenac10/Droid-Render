@@ -126,6 +126,8 @@ export const EN: Record<string, string> = {
   "Marcador lateral": "Side leaderboard",
   "Estilo del marcador": "Leaderboard style",
   "Tarjetas cpol": "cpol cards",
+  "Tarjetas danser": "danser cards",
+  "Danser (skin)": "Danser (skin)",
   "Clásico": "Classic",
   "Lado del marcador": "Leaderboard side",
   "Automático": "Automatic",

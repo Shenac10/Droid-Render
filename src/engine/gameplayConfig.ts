@@ -1,4 +1,3 @@
-import { OUTRO_SECONDS } from './cpolConstants';
 /**
  * Ajustes de gameplay de osu!droid y su comportamiento, tomados del cliente oficial (`osudroid/osu-droid`).
  *
@@ -154,10 +153,6 @@ export interface GameplayConfig {
   removeSliderLock: boolean;
   /** Overlay del video: tarjeta del mapa, barra superior, panel inferior y franja final. */
   videoOverlay: boolean;
-  /** Tarjetas del jugador y del mapa antes de jugar. */
-  cpolIntro: boolean;
-  /** Resultados del estilo cpol al final; sustituye a la pantalla de resultados. */
-  cpolOutro: boolean;
   /** Elementos del HUD movidos, en JSON (ver `hudPositions.ts`); '' = donde los pone la skin. */
   hudPositions: string;
   /** `spinnerstyle` de osu!droid: 1 moderno, 0 clásico. -1 = automático según la skin. */
@@ -260,8 +255,6 @@ export const OFFICIAL_GAMEPLAY_DEFAULTS: Readonly<GameplayConfig> = Object.freez
   spinnerStyle: -1,
   hudPositions: '',
   videoOverlay: false,
-  cpolIntro: false,
-  cpolOutro: false,
 });
 
 /** Devuelve los ajustes por defecto del cliente con las sobrescrituras indicadas (para pruebas o ajustes futuros). */
@@ -353,5 +346,5 @@ export function cursorPulseScale(msSincePress: number | null): number {
 }
 
 /** Segundos de pantalla de resultados según las opciones (0 = sin ella). */
-export const resultsSecondsOf = (cfg: Pick<GameplayConfig, 'showResults' | 'resultsTime' | 'cpolOutro'>): number =>
-  (cfg.cpolOutro ? Math.max(OUTRO_SECONDS, cfg.showResults ? cfg.resultsTime : 0) : cfg.showResults ? cfg.resultsTime : 0);
+export const resultsSecondsOf = (cfg: Pick<GameplayConfig, 'showResults' | 'resultsTime'>): number =>
+  (cfg.showResults ? cfg.resultsTime : 0);
