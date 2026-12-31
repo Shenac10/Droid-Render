@@ -192,6 +192,8 @@ async function main(): Promise<void> {
     await showMap(m, bundle, scene.frames, scene.fingers, fx, scene.results);
     renderer.setJudgments(scene.judgments);
     renderer.setStats(scene.stats);
+  renderer.setStrainGraph(scene.strain);
+    renderer.setStrainGraph(scene.strain);
     renderer.setPp(scene.pp);
     renderer.setSections(scene.sections);
     soundSchedule = scene.soundSchedule;
