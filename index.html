@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#101014" />
     <title>DroidRender — osu!droid replay renderer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
     <style>
       :root { --bg: #0b0b10; --panel: #15151d; --line: #2b2b38; --text: #ececf4; --muted: #a2a2b4; --accent: #ff6fa5; }
       * { box-sizing: border-box; }
@@ -100,7 +103,7 @@
               <label><input type="checkbox" data-option="burstEffects" /> Efectos al golpear (osu!droid)</label>
             </details>
             <details class="group"><summary>Cursor</summary>
-              <label>Cursor <select data-option="cursorStyle"><option value="danser">danser</option><option value="skin">Mi skin original (estilo propio)</option><option value="droid">osu!droid (skin con difuminado)</option></select></label>
+              <label>Cursor <select data-option="cursorStyle"><option value="danser">danser</option><option value="skin">Cursor original de mi skin</option><option value="droid">osu!droid (skin con difuminado)</option></select></label>
               <label>Tamaño <input type="range" data-option="cursorScale" min="0.5" max="2" step="0.1" /></label>
               <label>Tamaño (cursor danser y droid) <input type="range" data-option="danserCursorSize" min="4" max="30" step="1" /></label>
               <label><input type="checkbox" data-option="cursorTrail" /> Estela</label>
