@@ -1347,7 +1347,6 @@ export class PlayfieldRenderer {
     // Con el overlay, la tabla baja para dejar sitio a la gráfica.
     this.videoHud.boardView.y = g.videoOverlay ? 200 : 0;
     // Los dedos ocupan el lado derecho del campo; el marcador pasa al izquierdo.
-    this.videoHud.boardView.x = this.fingers ? -980 : 0;
     this.videoHud.update(t, live, rivals, me, g.showDpp && !g.videoOverlay, g.leaderboardMetric);
   }
 
@@ -1469,6 +1468,8 @@ export class PlayfieldRenderer {
     this.applyHudOptions(t);
     this.drawSection(t);
     this.arrangeHud();
+    // Los dedos ocupan el lado derecho del campo; el marcador pasa al izquierdo.
+    this.videoHud.boardView.x += this.fingers ? -980 : 0;
   }
 
   /** El overlay del video sustituye a los contadores de la skin. */
