@@ -213,7 +213,7 @@ export class VideoHud {
   /** Descarga todas las fotos (y la bandera) antes de dibujar, con reintento en la dirección alternativa. */
   async loadAvatars(board: OnlineBoard | null): Promise<void> {
     if (!board) return;
-    const queue = [{ url: board.playerAvatar, uid: board.playerUid }, ...board.rivals.map((r) => ({ url: r.avatar, uid: r.uid }))];
+    const queue = [{ url: board.playerAvatar, uid: board.playerUid }, ...[...board.rivals, ...(board.scoreRivals ?? [])].map((r) => ({ url: r.avatar, uid: r.uid }))];
     const worker = async (): Promise<void> => {
       for (let item = queue.shift(); item; item = queue.shift()) {
         const { url, uid } = item;
@@ -271,13 +271,13 @@ export class VideoHud {
       row.visible = true;
       row.position.set(LEFT, TOP + (before + (now - before) * e) * PITCH + PITCH / 2);
       row.zIndex = i === null ? 1 : 0;
-      this.fill(row, t, live, i === null ? null : sorted[i]!, me, slot(i, rank.value) + 1);
+      this.fill(row, t, live, i === null ? null : sorted[i]!, me, slot(i, rank.value) + 1, metric);
     }
     for (let k = used; k < this.rows.length; k++) this.rows[k]!.visible = false;
     this.list.sortableChildren = true;
   }
 
-  private fill(row: RowView, t: number, live: Live, rival: BoardRow | null, me: { name: string; avatar?: string | undefined }, rank: number): void {
+  private fill(row: RowView, t: number, live: Live, rival: BoardRow | null, me: { name: string; avatar?: string | undefined }, rank: number, metric: 'score' | 'dpp'): void {
     row.bg.clear();
     if (!rival) {
       row.bg.roundRect(0, -21, WIDTH, 42, 8).fill({ color: 0x262626, alpha: 0.85 });
@@ -298,9 +298,9 @@ export class VideoHud {
     row.gradeText.style.fill = (this.cpol ? CPOL_GRADE_COLORS : GRADE_COLORS)[grade] ?? 0xffffff;
     row.setMods(rival ? rival.mods ?? [] : live.mods);
     if (rival) {
-      row.score.fixed(shortScore(rival.score));
+      row.score.fixed(metric === 'score' && rival.pp !== undefined ? `${Math.round(rival.pp)}pp` : shortScore(rival.score));
       row.combo.fixed(rival.combo === undefined ? '' : `${rival.combo}x`);
-      row.setName(rival.name, row.pp.fixed(rival.pp === undefined ? '' : `${Math.round(rival.pp)}pp`, 1));
+      row.setName(rival.name, row.pp.fixed(metric === 'score' ? shortScore(rival.score) : rival.pp === undefined ? '' : `${Math.round(rival.pp)}pp`, 1));
       row.acc.fixed(rival.accuracy === undefined ? '' : `${rival.accuracy.toFixed(2)}%`, 1);
       return;
     }
@@ -308,12 +308,20 @@ export class VideoHud {
       const tr = transition((time) => format(value(time)), t);
       return view.set(tr.value, tr.prev, tr.p, value(t) < value(t - ROLL_MS), align);
     };
-    roll(row.score, live.score, shortScore);
+    const asPp = (v: number): string => `${Math.round(v)}pp`;
     roll(row.combo, live.combo, (v) => `${v}x`);
-    let ppWidth = 0;
-    if (live.pp) ppWidth = roll(row.pp, live.pp, (v) => `${Math.round(v)}pp`, 1);
-    else row.pp.fixed('', 1);
-    row.setName(me.name, ppWidth);
+    let bigWidth = 0;
+    // El valor grande es el que ordena la tabla: puntuación o pp.
+    if (metric === 'score') {
+      bigWidth = roll(row.pp, live.score, shortScore, 1);
+      if (live.pp) roll(row.score, live.pp, asPp);
+      else row.score.fixed('');
+    } else {
+      roll(row.score, live.score, shortScore);
+      if (live.pp) bigWidth = roll(row.pp, live.pp, asPp, 1);
+      else row.pp.fixed('', 1);
+    }
+    row.setName(me.name, bigWidth);
     roll(row.acc, live.accuracy, (v) => `${(v * 100).toFixed(2)}%`, 1);
   }
 

@@ -9,7 +9,11 @@ import type { FingerTrack } from '../replay/types';
 import { transition } from './rollingDigits';
 import { fitText, Placeholder, RollingText } from './videoHud';
 
-const PINK = 0xc26a6e, PINK_DARK = 0x4a2628, STAR = 0xf5c451;
+const BASE_PINK = 0xc26a6e, STAR = 0xf5c451;
+// Colores del overlay; `VideoOverlay.update` los cambia según el color elegido.
+let PINK = BASE_PINK, PANEL = 0x1c1c1c, PANEL_DARK = 0x4a2628;
+/** Mezcla un color con negro (`k` = parte del color que queda). */
+const shade = (c: number, k: number): number => (Math.round((c >> 16 & 255) * k) << 16) | (Math.round((c >> 8 & 255) * k) << 8) | Math.round((c & 255) * k);
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 const out = (p: number): number => 1 - (1 - clamp01(p)) ** 3;
 
@@ -32,6 +36,8 @@ export interface OverlayState {
   score: (t: number) => number; accuracy: (t: number) => number; combo: (t: number) => number;
   grade: (t: number) => string; stars: ((t: number) => number) | null; bpm: number;
   pp: ((t: number) => number) | null; maxPp: ((t: number) => number) | null;
+  /** Color de los overlays (null = el original) y diseño de la barra de vida. */
+  accent: number | null; hpStyle: string;
   maxCombo: number; hp: number; counts: (t: number) => Counts;
   fingers: FingerTrack | null;
   show: { score: boolean; hp: boolean; combo: boolean; pp: boolean; ur: boolean; keys: boolean; graph: boolean; mapStats: boolean };
@@ -66,7 +72,8 @@ class HealthArms extends Container {
   constructor() { super(); this.addChild(this.g); }
   update(s: OverlayState): void {
     const g = this.g.clear();
-    if (!s.show.hp) return;
+    if (s.hpStyle === 'arms') {
+      if (!s.show.hp) return;
     // Barra de vida en dos brazos que bajan hacia la foto.
     const arm = (dir: 1 | -1, to: number, width: number, color: number): void => {
       // Distancia horizontal al centro; la vida llena desde la foto hacia fuera.
@@ -77,53 +84,70 @@ class HealthArms extends Container {
       for (const p of shown.slice(1)) g.lineTo(...p);
       g.stroke({ width, color, cap: 'round', join: 'round' });
     };
-    for (const dir of [1, -1] as const) { arm(dir, 1, 8, PINK_DARK); if (s.hp > 0) arm(dir, s.hp, 5, PINK); }
+    for (const dir of [1, -1] as const) { arm(dir, 1, 8, PANEL_DARK); if (s.hp > 0) arm(dir, s.hp, 5, PINK); }
+      return;
+    }
+    // Dos paneles inclinados a los lados de la foto. La vida se vacía desde fuera hacia la foto.
+    const hp = s.show.hp ? clamp01(s.hp) : 1;
+    // [x interior arriba, x interior abajo, x exterior arriba, x exterior abajo]
+    for (const [it, ib, ot, ob] of [[581, 567, 353, 367], [699, 715, 927, 913]] as const) {
+      g.roundShape([{ x: it, y: 16 }, { x: ot, y: 16 }, { x: ob, y: 61 }, { x: ib, y: 61 }], 14).fill({ color: PANEL, alpha: hp < 1 ? 0.35 : 0.85 });
+      if (hp > 0 && hp < 1) g.roundShape([{ x: it, y: 16 }, { x: it + (ot - it) * hp, y: 16 }, { x: ib + (ob - ib) * hp, y: 61 }, { x: ib, y: 61 }], Math.min(14, 100 * hp)).fill({ color: PANEL, alpha: 0.85 });
+    }
   }
 }
 
-/** Foto en el centro; debajo de los brazos de vida, ranking nacional a la izquierda y global a la derecha. */
+/**
+ * Foto en el centro con los rankings a los lados. 'arms' es el diseño original (nacional a la izquierda, global a la
+ * derecha, a la altura de 62); 'panels' (barras) los pone a la altura del nombre, con los lados cambiados.
+ */
 class Player extends Container {
   private readonly g = new Graphics();
   private readonly avatar = new Sprite(Texture.EMPTY);
   private readonly placeholder = new Placeholder(50);
   private readonly flag = new Sprite(Texture.EMPTY);
   private readonly playerName = label(17, 0xffffff, '700', 0.5);
-  private readonly country = label(16, 0xffffff, '700', 1);
+  private readonly country = label(16);
   private readonly global = label(16);
 
   constructor() {
     super();
     this.addChild(this.g, this.placeholder, this.avatar, this.flag, this.playerName, this.country, this.global);
-    this.placeholder.position.set(615, 10);
   }
 
   update(s: OverlayState): void {
+    const original = s.hpStyle === 'arms';
     const g = this.g.clear();
     this.placeholder.visible = !s.avatar;
     this.placeholder.set(s.player);
+    this.placeholder.position.set(615, original ? 10 : 15);
     this.avatar.visible = !!s.avatar;
     if (s.avatar) {
       this.avatar.texture = s.avatar;
-      this.avatar.position.set(615, 10);
-      this.avatar.setSize(50, 50);
+      this.avatar.position.set(original ? 615 : 611, original ? 10 : 11);
+      this.avatar.setSize(original ? 50 : 58, original ? 50 : 58);
     }
     fitText(this.playerName, s.player, 190);
-    this.playerName.position.set(640, 82);
+    this.playerName.position.set(640, original ? 82 : 81);
     this.flag.visible = !!s.flag && s.countryRank !== null;
     if (this.flag.visible) {
       this.flag.texture = s.flag!;
-      this.flag.position.set(556, 54);
-      this.flag.setSize(24, 16);
+      this.flag.position.set(original ? 556 : 729, original ? 54 : 73);
+      this.flag.setSize(original ? 24 : 18, 16);
     }
     this.country.visible = s.countryRank !== null;
-    put(this.country, `#${s.countryRank}`, this.flag.visible ? 550 : 580, 62);
+    this.country.anchor.x = original ? 1 : 0;
+    const countryX = original ? (this.flag.visible ? 550 : 580) : this.flag.visible ? 752 : 729;
+    put(this.country, `#${s.countryRank}`, countryX, original ? 62 : 81);
     this.global.visible = s.globalRank !== null;
+    this.global.anchor.x = original ? 0 : 1;
+    const gx = original ? 708 : 542, gy = original ? 62 : 81;
     if (s.globalRank !== null) {
-      g.circle(708, 62, 8).stroke({ width: 1.5, color: 0xffffff });
-      g.ellipse(708, 62, 3.5, 8).stroke({ width: 1, color: 0xffffff });
-      g.moveTo(700, 62).lineTo(716, 62).stroke({ width: 1, color: 0xffffff });
+      g.circle(gx, gy, 8).stroke({ width: 1.5, color: 0xffffff });
+      g.ellipse(gx, gy, 3.5, 8).stroke({ width: 1, color: 0xffffff });
+      g.moveTo(gx - 8, gy).lineTo(gx + 8, gy).stroke({ width: 1, color: 0xffffff });
     }
-    put(this.global, `#${s.globalRank}`, 722, 62);
+    put(this.global, `#${s.globalRank}`, original ? 722 : 528, gy);
   }
 }
 
@@ -132,40 +156,66 @@ class Stars extends Container {
   private readonly value = new Counter(17);
   constructor() { super(); this.addChild(this.g, this.value.view); }
   update(t: number, s: OverlayState): void {
+    const original = s.hpStyle === 'arms';
     this.g.clear();
     this.value.view.visible = !!s.stars;
     if (!s.stars) return;
-    this.g.star(333, 42, 5, 8, 3.84).fill(0xd9b8bc);
-    this.value.set(t, (time) => s.stars!(time).toFixed(1), 346, 31);
+    this.g.star(original ? 333 : 374, original ? 42 : 38, 5, 8, 3.84).fill(original ? 0xd9b8bc : 0xe8ff9a);
+    this.value.set(t, (time) => s.stars!(time).toFixed(1), original ? 346 : 388, original ? 31 : 27);
   }
 }
 
 class Bpm extends Container {
-  private readonly value = label(17, 0xffffff, '700', 0.5);
-  constructor() { super(); this.addChild(this.value); }
-  update(s: OverlayState): void { put(this.value, `${s.bpm}bpm`, 494, 42); }
+  private readonly g = new Graphics();
+  private readonly value = label(17);
+  constructor() { super(); this.addChild(this.g, this.value); }
+  update(s: OverlayState): void {
+    this.g.clear();
+    if (s.hpStyle === 'arms') {
+      this.value.anchor.x = 0.5;
+      put(this.value, `${s.bpm}bpm`, 494, 42);
+      return;
+    }
+    // Metrónomo y BPM.
+    this.g.poly([506, 46, 511, 30, 517, 30, 521, 46]).stroke({ width: 2, color: 0xe8ff9a });
+    this.g.moveTo(513, 41).lineTo(522, 30).stroke({ width: 2, color: 0xe8ff9a });
+    this.value.anchor.x = 0;
+    put(this.value, `${s.bpm}`, 527, 38);
+  }
 }
 
 class Score extends Container {
-  private readonly value = new Counter(17);
-  constructor() { super(); this.addChild(this.value.view); }
+  private readonly original = new Counter(17);
+  private readonly bars = new Counter(15);
+  constructor() { super(); this.addChild(this.original.view, this.bars.view); }
   update(t: number, s: OverlayState): void {
-    this.value.view.visible = s.show.score;
-    if (s.show.score) this.value.set(t, (time) => spaced(s.score(time)), 817, 31, 0.5);
+    const original = s.hpStyle === 'arms';
+    this.original.view.visible = s.show.score && original;
+    this.bars.view.visible = s.show.score && !original;
+    if (!s.show.score) return;
+    if (original) this.original.set(t, (time) => spaced(s.score(time)), 817, 31, 0.5);
+    else this.bars.set(t, (time) => spaced(s.score(time)).replace(/ /g, ','), 730, 28);
   }
 }
 
 class Accuracy extends Container {
-  private readonly value = new Counter(17);
+  private readonly original = new Counter(17);
+  private readonly bars = new Counter(15);
   private readonly grade = label(18, 0x7be08a);
-  constructor() { super(); this.addChild(this.value.view, this.grade); }
+  constructor() { super(); this.addChild(this.original.view, this.bars.view, this.grade); }
   update(t: number, s: OverlayState): void {
-    this.value.view.visible = this.grade.visible = s.show.score;
+    const original = s.hpStyle === 'arms';
+    this.original.view.visible = s.show.score && original;
+    this.bars.view.visible = s.show.score && !original;
+    this.grade.visible = s.show.score;
     if (!s.show.score) return;
-    this.value.set(t, (time) => `${(s.accuracy(time) * 100).toFixed(2)}%`, 941, 31, 1);
+    const value = (time: number): string => `${(s.accuracy(time) * 100).toFixed(2)}%`;
+    if (original) this.original.set(t, value, 941, 31, 1);
+    else this.bars.set(t, value, 885, 28, 1);
     const grade = s.grade(t);
+    this.grade.style.fontSize = original ? 18 : 22;
     this.grade.style.fill = cpolGradeColor(grade);
-    put(this.grade, grade.replace(/H$/, ''), 947, 42);
+    put(this.grade, grade.replace(/H$/, ''), original ? 947 : 895, original ? 42 : 38);
   }
 }
 
@@ -357,6 +407,9 @@ export class VideoOverlay {
   }
 
   update(t: number, s: OverlayState): void {
+    PINK = s.accent ?? BASE_PINK;
+    PANEL = s.accent === null ? 0x1c1c1c : shade(s.accent, 0.3);
+    PANEL_DARK = s.accent === null ? 0x4a2628 : shade(s.accent, 0.4);
     const p = this.parts;
     for (const view of Object.values(p)) view.visible = true;
     p.ovHp.update(s);

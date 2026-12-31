@@ -1,5 +1,13 @@
 # DroidRender — estado de implementación
 
+## v0.51.0 — APK, diseños cpol y marcador
+
+- Hecho: envoltorio Android (`android/`), APK en `apk/`; color del overlay cpol; tabla por score o dpp.
+- Hecho: «Diseño cpol»: **Original** (posiciones e iconos de v0.50.0, predeterminado) y **Barras**.
+- Corregido: con replays de dedos el marcador se desplazaba 980 px por fotograma y no salía en el render.
+- Pruebas: typecheck, 262 tests, build y exportación en Chromium headless de ambos diseños (marcador simulado).
+- Pendiente / limitaciones: sin probar el APK en un teléfono; firmado con una clave de depuración nueva (hay que desinstalar 0.50.9 antes).
+
 > Paso 50: se eliminó el worker de sengo_bot (Supabase). Lo que sigue sobre él es solo historial. Para renderizar con GPU, ver `colab/`.
 
 Versión del paquete: **0.16.0 (paso 17: temporización, approach circle y ventanas de hit desde el código oficial; paso 16: campo, radio y stacks; paso 15: UR y offset medio; paso 14: dpp; paso 13: HP; paso 12: score, combo y precisión; paso 11: sliders según skin.json; pasos 6–10: caché, skin por defecto, contrato Sengo y fidelidad del gameplay)** · base 0.6.0 — integración con sengo_bot completa (pasos 1–5): worker, sesión offline, mezcla de audio, motor de vídeo y prueba extremo a extremo. El motor visual sigue siendo una implementación propia; no se declara equivalencia pixel-perfect.

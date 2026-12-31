@@ -1,0 +1,1 @@
+<resources><color name="icon_bg">#ffffff</color><color name="bg">#0b0b10</color><style name="T" parent="android:Theme.Material.NoActionBar"><item name="android:windowBackground">@color/bg</item><item name="android:statusBarColor">#0b0b10</item></style></resources>

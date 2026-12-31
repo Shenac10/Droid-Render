@@ -284,7 +284,8 @@ async function main(): Promise<void> {
   setupExportUi({
     status,
     // Exportar no debe competir con la reproducción en vivo (audio y hitsounds).
-    beforeStart: () => { clock.pause(); skin?.stopAllSliderLoops(); audio.stop(); },
+    beforeStart: () => { clock.pause(); skin?.stopAllSliderLoops(); audio.stop(); renderer.app.stop(); },
+    afterEnd: () => renderer.app.start(),
     getSources: () => (bundle || looseOsu || resolvedOsuBytes ? { bundle, looseOsu: looseOsu ?? resolvedOsuBytes, replay, online: online?.board, skinBytes, mods: forcedMods, options: currentOptions() } : null),
   });
 

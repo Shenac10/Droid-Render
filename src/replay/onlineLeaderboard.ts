@@ -15,7 +15,9 @@ export interface BoardRow {
 }
 /** Ranking del jugador (no del mapa). */
 export interface PlayerProfile { uid: number; globalRank?: number; countryRank?: number; country?: string }
-export interface OnlineBoard { playerName: string; playerAvatar?: string; playerUid?: number; profile?: PlayerProfile; rivals: BoardRow[] }
+export interface OnlineBoard { playerName: string; playerAvatar?: string; playerUid?: number; profile?: PlayerProfile; rivals: BoardRow[];
+  /** La misma tabla pedida por puntuación (la principal viene por pp). */
+  scoreRivals?: BoardRow[] }
 export type OnlineResult = { board: OnlineBoard; note: string } | { board: null; note: string };
 
 const SOURCES = [
@@ -156,7 +158,18 @@ async function loadRows(replay: Pick<OdrReplay, 'beatmapMD5' | 'playerName'>, fe
 
 export async function loadOnlineBoard(replay: Pick<OdrReplay, 'beatmapMD5' | 'playerName'>, fetcher: typeof fetch = fetch): Promise<OnlineResult> {
   const [result, profile] = await Promise.all([loadRows(replay, fetcher), loadProfile(replay.playerName, fetcher)]);
-  if (result.board) await fillAvatars(result.board.rivals, replay.beatmapMD5, fetcher);
+  if (result.board) {
+    const byScore = await getJson(`https://new.osudroid.moe/api2/game/leaderboard/?hash=${encodeURIComponent(replay.beatmapMD5)}&type=score`, fetcher);
+    const scoreRivals = matchBoard(byScore, replay.playerName)?.rivals;
+    if (scoreRivals?.length) result.board.scoreRivals = scoreRivals;
+    await fillAvatars(result.board.rivals, replay.beatmapMD5, fetcher);
+    const known = new Map(result.board.rivals.map((r) => [r.name, r]));
+    for (const row of scoreRivals ?? []) {
+      const same = known.get(row.name);
+      if (same?.avatar) row.avatar ??= same.avatar;
+    }
+    await fillAvatars(scoreRivals ?? [], replay.beatmapMD5, fetcher);
+  }
   if (!profile) return { ...result, note: `${result.note} · ranking del jugador no disponible` };
   const board: OnlineBoard = result.board ?? { playerName: replay.playerName, rivals: [] };
   board.profile = profile;
