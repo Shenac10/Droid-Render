@@ -14,6 +14,8 @@ const HEIGHT = 48;
 const WIDTH = 232;
 const SWAP_MS = 260;
 const FLASH_MS = 700;
+/** Fracción del movimiento en la que termina de salir la fila que deja la lista. */
+const LEAVE = 0.45;
 
 const text = (size: number, fill = 0xffffff): Text =>
   new Text({ text: '', style: { fontFamily: 'Nunito, sans-serif', fontSize: size, fontWeight: '700', fill }, resolution: 2 });
@@ -57,7 +59,7 @@ class Entry extends Container {
 
   draw(data: { color: number; rank: number; name: string; points: string; combo: string; texture: Texture | null; me: boolean; flash: number }): void {
     // Misma estética que las barras cpol: panel oscuro redondeado con el borde exterior inclinado.
-    this.bg.clear().roundShape(panel(WIDTH), 12).fill({ color: data.color, alpha: 0.85 });
+    this.bg.clear().roundShape(panel(WIDTH), 12).fill({ color: data.color, alpha: data.me ? 1 : 0.85 });
     if (data.me) {
       this.bg.roundShape(panel(WIDTH), 12).fill({ color: 0xffffff, alpha: 0.16 });
       this.bg.roundRect(3, 13, 4, HEIGHT - 26, 2).fill({ color: 0xffffff });
@@ -110,9 +112,13 @@ export class DanserBoard extends Container {
       used++;
       const from = before ?? now!, to = now ?? before!;
       entry.visible = true;
-      // La que entra o sale de la lista se funde; la propia sobresale al adelantar.
-      entry.alpha = now === null ? 1 - ease : before === null ? ease : 1;
-      entry.position.set(i === null ? flash * 18 : 0, (from + (to - from) * ease) * PITCH);
+      // Primero sale por la izquierda la que se va y luego entra la nueva, para no encimar textos.
+      const out = Math.min(1, move.p / LEAVE);
+      const enter = Math.max(0, (move.p - LEAVE) / (1 - LEAVE));
+      const shown = now === null ? 1 - out : before === null ? enter : 1;
+      entry.alpha = shown;
+      // La propia sobresale al adelantar.
+      entry.position.set((i === null ? flash * 18 : 0) - (1 - shown) * WIDTH, (from + (to - from) * ease) * PITCH);
       entry.zIndex = i === null ? 1 : 0;
       const rival = i === null ? null : sorted[i]!;
       const combo = rival ? rival.combo : live.combo(t);

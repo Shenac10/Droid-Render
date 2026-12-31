@@ -4,6 +4,7 @@
 
 - Hecho: «Estilo del marcador» Tarjetas / danser (paneles a la izquierda, líder fijo, deslizamiento y destello al adelantar).
 - v0.52.1: los paneles del estilo danser usan la estética de las barras cpol.
+- v0.52.2: las filas que salen se deslizan a la izquierda antes de que entren las nuevas.
 - Pendiente: sin probar en un teléfono.
 
 ## v0.51.0 — APK, diseños cpol y marcador
