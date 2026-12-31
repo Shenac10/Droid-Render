@@ -25,7 +25,69 @@ const TOP = 102;
 const PITCH = 43.7;
 const LEFT = 1026;
 const WIDTH = 200;
-const SWAP_MS = 170;
+const SWAP_MS = 500;
+/** Tarjeta de 244×40 centrada en la fila, con el lado interior inclinado como los paneles de la vida cpol. */
+const PANEL_W = 244;
+const PANEL_SHAPE = [{ x: -4, y: -20 }, { x: PANEL_W, y: -20 }, { x: PANEL_W, y: 20 }, { x: 10, y: 20 }];
+/** Colores del panel (los mismos que la vida cpol «Barras», con su color elegido). */
+export function panelColors(accent: number | null): { panel: number; pink: number } {
+  if (accent === null) return { panel: 0x1c1c1c, pink: 0xc26a6e };
+  const dim = (shift: number): number => Math.round((accent >> shift & 255) * 0.3);
+  return { panel: (dim(16) << 16) | (dim(8) << 8) | dim(0), pink: accent };
+}
+/** El mismo panel con la inclinación a la derecha, para cuando el marcador va a la izquierda. */
+const PANEL_SHAPE_LEFT = [{ x: -4, y: -20 }, { x: PANEL_W + 12, y: -20 }, { x: PANEL_W, y: 20 }, { x: -4, y: 20 }];
+/** Desplazamiento en x que lleva la columna (pensada para la derecha) al borde izquierdo. */
+export const LEFT_SHIFT = -1012;
+const ENTER_MS = 450;
+const STAGGER_MS = 70;
+const PULSE_MS = 700;
+/** Entrada escalonada de la fila `slot`: 0 = aún fuera, 1 = en su sitio. */
+export const enterProgress = (since: number, slot: number): number => 1 - (1 - Math.max(0, Math.min(1, (since - slot * STAGGER_MS) / ENTER_MS))) ** 3;
+const REEL_MS = 1800;
+const REEL_STEPS = 108;
+const BADGE_MS = 2600;
+const MODS_PER_PAGE = 2;
+const MODS_PAGE_MS = 2500;
+const MODS_SWAP_MS = 450;
+
+/** Curva de seno: su velocidad máxima es la mitad que la de una cúbica. */
+const easeInOut = (p: number): number => (1 - Math.cos(Math.PI * p)) / 2;
+
+/**
+ * Puesto (con decimales) que muestra el carrete: promedia los puestos de los últimos `REEL_MS` con los pesos de la
+ * curva, así un salto acelera y frena, y varios seguidos se encadenan sin tirones. `placeAt` 0 = primero.
+ */
+export function reelPlace(placeAt: (t: number) => number, t: number): number {
+  let place = 0;
+  for (let k = 0; k < REEL_STEPS; k++) {
+    place += placeAt(t - ((k + 0.5) / REEL_STEPS) * REEL_MS) * (easeInOut((k + 1) / REEL_STEPS) - easeInOut(k / REEL_STEPS));
+  }
+  return place;
+}
+
+/** Puestos ganados en la racha reciente, hace cuánto fue el último adelantamiento y desde qué puesto. */
+export function lastGain(placeAt: (t: number) => number, t: number): { age: number; gained: number; from: number } | null {
+  const now = placeAt(t);
+  const gained = placeAt(t - BADGE_MS) - now;
+  if (gained <= 0) return null;
+  let lo = t - BADGE_MS, hi = t;
+  for (let i = 0; i < 11; i++) {
+    const mid = (lo + hi) / 2;
+    if (placeAt(mid) > now) lo = mid; else hi = mid;
+  }
+  return { age: t - hi, gained, from: placeAt(lo) };
+}
+
+/** Página de mods visible en `t` y avance (0–1) del cambio desde la anterior. */
+export function modsPage(count: number, t: number): { page: number; prev: number; p: number } {
+  const pages = Math.max(1, Math.ceil(count / MODS_PER_PAGE));
+  if (pages === 1) return { page: 0, prev: 0, p: 1 };
+  const turn = Math.floor(Math.max(0, t) / MODS_PAGE_MS);
+  const p = turn === 0 ? 1 : Math.min(1, (t - turn * MODS_PAGE_MS) / MODS_SWAP_MS);
+  return { page: turn % pages, prev: (turn + pages - 1) % pages, p };
+}
+
 const GRADE_COLORS: Record<string, number> = { X: 0xf0b45b, XH: 0xc7d0e0, S: 0xf0b45b, SH: 0xc7d0e0, A: 0x6ce5b1, B: 0x69aefc, C: 0xb48cff, D: 0xff7b93 };
 
 const text = (size: number, weight: '500' | '700', fill = 0xffffff): Text =>
@@ -40,7 +102,14 @@ export function fitText(view: Text, value: string, max: number): void {
 /** Texto por celdas: al cambiar una, la anterior sale hacia arriba y la nueva entra desde abajo. */
 export class RollingText extends Container {
   private readonly cells: [Text, Text][] = [];
+  private family = 'DM Sans, sans-serif';
   constructor(private readonly size: number, private readonly weight: '500' | '700', private readonly fill = 0xffffff) { super(); }
+
+  setFamily(family: string): void {
+    if (family === this.family) return;
+    this.family = family;
+    for (const cell of this.cells) for (const t of cell) t.style.fontFamily = family;
+  }
 
   /** Devuelve el ancho. `align` 1 ancla por la derecha en x = 0. */
   set(value: string, prev: string, p: number, down: boolean, align: 0 | 1 = 0): number {
@@ -52,6 +121,7 @@ export class RollingText extends Container {
       let cell = this.cells[i];
       if (!cell) {
         cell = [text(this.size, this.weight, this.fill), text(this.size, this.weight, this.fill)];
+        for (const t of cell) t.style.fontFamily = this.family;
         this.cells.push(cell);
         this.addChild(...cell);
       }
@@ -93,7 +163,24 @@ class RowView extends Container {
   readonly acc = new RollingText(11, '500', 0xc8c8c8);
   readonly mods = new Container();
   private modsKey = '';
+  private pages: Container[] = [];
+  private readonly flash = new Graphics();
+  /** Aviso «▲ +N» tras un salto grande. */
+  readonly badge = new Container();
+  private readonly badgeBg = new Graphics().roundRect(-30, -12, 60, 24, 12).fill({ color: 0x3fbf7f });
+  private readonly badgeText = text(14, '700', 0x08210f);
   private nameKey = '';
+  private panels = false;
+
+  /** Tipografía de las tarjetas cpol (Nunito) o la de las filas clásicas. */
+  setPanels(on: boolean): void {
+    if (on === this.panels) return;
+    this.panels = on;
+    this.nameKey = '';
+    const family = on ? 'Nunito, sans-serif' : 'Space Grotesk, sans-serif';
+    for (const t of [this.rank, this.gradeText, this.playerName]) t.style.fontFamily = family;
+    for (const r of [this.score, this.combo, this.pp, this.acc]) r.setFamily(on ? 'Nunito, sans-serif' : 'DM Sans, sans-serif');
+  }
 
   /** El nombre ocupa solo el hueco que deja la columna de pp. */
   setName(name: string, ppWidth: number): void {
@@ -118,34 +205,75 @@ class RowView extends Container {
     this.pp.position.set(194, -19);
     this.acc.position.set(194, 1);
     this.mods.position.set(207, -9);
-    this.addChild(this.bg, this.rank, this.placeholder, this.avatar, this.gradeText, this.playerName, this.score, this.combo, this.pp, this.acc, this.mods);
+    this.addChild(this.bg, this.rank, this.placeholder, this.avatar, this.gradeText, this.playerName, this.score, this.combo, this.pp, this.acc, this.mods, this.badge);
+    this.badgeText.anchor.set(0.5);
+    this.badge.addChild(this.badgeBg, this.badgeText);
+    this.badge.visible = false;
   }
 
-  setMods(mods: readonly string[]): void {
-    const list = mods.filter((m) => m !== 'RV6').slice(0, 2);
-    const key = list.map((m) => `${m}:${modIcon(m) ? 1 : 0}`).join();
-    if (key === this.modsKey) return;
-    this.modsKey = key;
-    for (const child of this.mods.removeChildren()) child.destroy({ children: true });
-    const height = 16, width = height * MOD_ASPECT;
-    list.forEach((m, i) => {
-      const x = i * (width - 3);
-      const texture = modIcon(m);
-      if (texture) {
-        const icon = new Sprite(texture);
-        icon.setSize(width, height);
-        icon.position.set(x, 0);
-        this.mods.addChild(icon);
-        return;
-      }
-      const box = new Graphics().roundRect(x, 0, width - 4, height, 4).fill({ color: 0xe58a86 });
-      const label = text(8, '700', 0x3a1210);
-      label.text = m;
-      label.anchor.set(0.5);
-      label.position.set(x + (width - 4) / 2, height / 2);
-      this.mods.addChild(box, label);
-    });
+  setBadge(jump: { age: number; gained: number } | null, left: boolean): void {
+    this.badge.visible = !!jump;
+    if (!jump) return;
+    this.badgeText.text = `▲ +${jump.gained}`;
+    this.badge.position.set(left ? 290 : -40, 0);
+    const pop = Math.min(1, jump.age / 300);
+    this.badge.scale.set(1 + 2.7 * (pop - 1) ** 3 + 1.7 * (pop - 1) ** 2);
+    this.badge.alpha = Math.min(1, (BADGE_MS - jump.age) / 350);
   }
+
+  /** Con más de dos mods se alternan por parejas: la anterior sube y la nueva entra con rebote y un destello. */
+  setMods(mods: readonly string[], t: number, accent: number): void {
+    const list = mods.filter((m) => m !== 'RV6');
+    const key = list.map((m) => `${m}:${modIcon(m) ? 1 : 0}`).join();
+    if (key !== this.modsKey) {
+      this.modsKey = key;
+      for (const strip of this.pages) strip.destroy({ children: true });
+      this.mods.removeChildren();
+      this.pages = [];
+      for (let i = 0; i < list.length; i += MODS_PER_PAGE) this.pages.push(modStrip(list.slice(i, i + MODS_PER_PAGE)));
+      this.mods.addChild(this.flash, ...this.pages);
+    }
+    this.flash.clear();
+    if (!this.pages.length) return;
+    const { page, prev, p } = modsPage(list.length, t);
+    for (const strip of this.pages) strip.visible = false;
+    const now = this.pages[page]!;
+    now.visible = true;
+    // easeOutBack: se pasa un poco y vuelve.
+    const back = 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2;
+    now.y = (1 - back) * 14;
+    now.alpha = Math.min(1, p * 2);
+    if (p >= 1) return;
+    const old = this.pages[prev]!;
+    old.visible = true;
+    old.y = -14 * p;
+    old.alpha = Math.max(0, 1 - p * 2);
+    this.flash.roundRect(-4, -4, 46, 24, 7).fill({ color: accent, alpha: 0.75 * Math.sin(Math.PI * p) });
+  }
+}
+
+/** Fila de iconos de mods (o su acrónimo si no hay icono). */
+function modStrip(list: readonly string[]): Container {
+  const strip = new Container();
+  const height = 16, width = height * MOD_ASPECT;
+  list.forEach((m, i) => {
+    const x = i * (width - 3);
+    const texture = modIcon(m);
+    if (texture) {
+      const icon = new Sprite(texture);
+      icon.setSize(width, height);
+      icon.position.set(x, 0);
+      strip.addChild(icon);
+      return;
+    }
+    const box = new Graphics().roundRect(x, 0, width - 4, height, 4).fill({ color: 0xe58a86 });
+    const label = text(8, '700', 0x3a1210);
+    label.text = m;
+    label.anchor.set(0.5);
+    label.position.set(x + (width - 4) / 2, height / 2);
+    strip.addChild(box, label);
+  });
+  return strip;
 }
 
 /** Recorta la foto en cuadrado con esquinas redondeadas. */
@@ -191,6 +319,14 @@ async function fetchImage(url: string): Promise<ImageBitmap | null> {
 export class VideoHud {
   /** Overlay cpol activo: letras de ranking con los colores de DroidCard. */
   cpol = false;
+  /** Estilo `panels`: cada fila es una tarjeta. */
+  panels = false;
+  /** Color elegido para el overlay cpol (null = original). */
+  accent: number | null = null;
+  /** Marcador a la izquierda. */
+  left = false;
+  /** Instante en que las filas empiezan a entrar; -Infinity = ya colocadas. */
+  enterAt = -Infinity;
   readonly boardView = new Container();
   readonly dppView = new Container();
   private readonly list = new Container();
@@ -253,25 +389,58 @@ export class VideoHud {
     const rank = transition(rankAt, t, SWAP_MS);
     const total = sorted.length + 1;
     const startFor = (mine: number): number => Math.max(0, Math.min(mine - (ROWS - 1), total - ROWS));
-    const e = 1 - (1 - rank.p) ** 2;
+    const e = easeInOut(rank.p);
     const start = startFor(rank.value);
     const prevStart = startFor(rank.prev);
     /** Posición (0 = arriba) del rival `i` o de la fila propia cuando yo ocupo `mine`. */
     const slot = (i: number | null, mine: number): number => (i === null ? mine : i < mine ? i : i + 1);
+    // Fuera de los primeros puestos, cada adelantamiento recorre la lista; arriba, la tarjeta sube con un pulso.
+    const from = rankAt(t - REEL_MS);
+    const reel = from !== rankAt(t) && Math.max(from, rankAt(t)) >= ROWS ? reelPlace(rankAt, t) : null;
+    const passed = lastGain(rankAt, t);
+    const gain = passed && passed.from >= ROWS ? passed : null;
     let used = 0;
     const entries: (number | null)[] = [...sorted.keys(), null];
     for (const i of entries) {
       const now = slot(i, rank.value) - start;
       const before = slot(i, rank.prev) - prevStart;
-      const visible = now >= 0 && now < ROWS;
-      if (!visible) continue;
+      let at = before + (now - before) * e;
+      let shown = now >= 0 && now < ROWS;
+      let edge = 1;
+      let number = slot(i, rank.value) + 1;
+      if (reel !== null) {
+        const first = Math.max(0, Math.min(reel - (ROWS - 1), total - ROWS));
+        const place = i === null ? reel : i + Math.max(0, Math.min(1, i + 1 - reel));
+        at = place - first;
+        shown = at > -1 && at < ROWS;
+        // En los bordes las filas aparecen y desaparecen poco a poco.
+        edge = Math.max(0, Math.min(1, at + 1, ROWS - at));
+        number = Math.round(place) + 1;
+      }
+      if (!shown) continue;
       let row = this.rows[used];
       if (!row) { row = new RowView(); this.rows.push(row); this.list.addChild(row); }
       used++;
       row.visible = true;
-      row.position.set(LEFT, TOP + (before + (now - before) * e) * PITCH + PITCH / 2);
+      const enter = enterProgress(t - this.enterAt, reel === null ? now : at);
+      row.position.set(LEFT + (1 - enter) * (this.left ? -300 : 300), TOP + at * PITCH + PITCH / 2);
+      row.alpha = enter * edge;
       row.zIndex = i === null ? 1 : 0;
-      this.fill(row, t, live, i === null ? null : sorted[i]!, me, slot(i, rank.value) + 1, metric);
+      this.fill(row, t, live, i === null ? null : sorted[i]!, me, number, metric);
+      row.setBadge(i === null ? gain : null, this.left);
+      // Al adelantar, la tarjeta propia da un pulso (crece y destella).
+      row.scale.set(1);
+      if (i === null && reel === null && !gain) {
+        const climb = transition(rankAt, t, PULSE_MS);
+        if (climb.value < climb.prev && climb.p < 1) {
+          const k = Math.sin(Math.PI * climb.p);
+          row.scale.set(1 + 0.07 * k);
+          // A la derecha crece hacia dentro, para no salirse de la pantalla.
+          if (!this.left) row.x -= 244 * 0.07 * k;
+          const { pink } = panelColors(this.accent);
+          row.bg.roundShape(this.left ? PANEL_SHAPE_LEFT : PANEL_SHAPE, 10).fill({ color: pink, alpha: 0.55 * (1 - climb.p) });
+        }
+      }
     }
     for (let k = used; k < this.rows.length; k++) this.rows[k]!.visible = false;
     this.list.sortableChildren = true;
@@ -279,7 +448,17 @@ export class VideoHud {
 
   private fill(row: RowView, t: number, live: Live, rival: BoardRow | null, me: { name: string; avatar?: string | undefined }, rank: number, metric: 'score' | 'dpp'): void {
     row.bg.clear();
-    if (!rival) {
+    row.setPanels(this.panels);
+    if (this.panels) {
+      const { panel, pink } = panelColors(this.accent);
+      const shape = this.left ? PANEL_SHAPE_LEFT : PANEL_SHAPE;
+      row.bg.roundShape(shape, 10).fill({ color: panel, alpha: rival ? 0.85 : 0.96 });
+      // La fila propia lleva el borde y la marca del color del overlay.
+      if (!rival) {
+        row.bg.roundShape(shape, 10).stroke({ width: 2, color: pink });
+        row.bg.roundRect(7, -11, 4, 22, 2).fill({ color: pink });
+      }
+    } else if (!rival) {
       row.bg.roundRect(0, -21, WIDTH, 42, 8).fill({ color: 0x262626, alpha: 0.85 });
       row.bg.roundRect(7, -11, 4, 22, 2).fill({ color: 0xffffff });
     }
@@ -296,7 +475,7 @@ export class VideoHud {
     const grade = rival ? rival.grade ?? '' : live.grade(t);
     row.gradeText.text = grade.replace(/H$/, '');
     row.gradeText.style.fill = (this.cpol ? CPOL_GRADE_COLORS : GRADE_COLORS)[grade] ?? 0xffffff;
-    row.setMods(rival ? rival.mods ?? [] : live.mods);
+    row.setMods(rival ? rival.mods ?? [] : live.mods, t, panelColors(this.accent).pink);
     if (rival) {
       row.score.fixed(metric === 'score' && rival.pp !== undefined ? `${Math.round(rival.pp)}pp` : shortScore(rival.score));
       row.combo.fixed(rival.combo === undefined ? '' : `${rival.combo}x`);

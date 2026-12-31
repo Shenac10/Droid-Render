@@ -28,7 +28,9 @@ import type { DroidHudAnchor, DroidHudLayout, DroidSkin } from './skin';
 import { statsAt, type StatTimeline } from '../replay/gameplayStats';
 import type { PpTimeline } from '../replay/ppTimeline';
 import { RollingSeries } from './rolling';
-import { VideoHud, type Live } from './videoHud';
+import { LEFT_SHIFT, VideoHud, type Live } from './videoHud';
+import { DanserBoard } from './danserBoard';
+import { arrowsOn, warningBlinks, WarningArrows } from './warningArrows';
 import { ease, transition } from './rollingDigits';
 import { parseRivals } from './extras';
 import { healthBarState } from './healthBar';
@@ -1072,6 +1074,8 @@ export class PlayfieldRenderer {
   private readonly hud = new Container();
   private readonly extras = new Extras();
   private readonly videoHud = new VideoHud();
+  private readonly danserBoard = new DanserBoard();
+  private readonly warningArrows = new WarningArrows();
   private maxPpSeries: RollingSeries | null = null;
   private online: OnlineBoard | null = null;
   private readonly merged = new Container({ filters: [new AlphaFilter()] });
@@ -1177,7 +1181,7 @@ export class PlayfieldRenderer {
       colorMeter: [this.colorMeter], ur: [this.urText], offset: [this.avgOffsetText],
       hitCounter: [this.extraHud.counterView], keys: [this.extraHud.keysView], mods: [this.extraHud.modsView],
       aim: [this.extras.aimView], strain: [this.extras.strainView],
-      board: [this.videoHud.boardView], dpp: [this.videoHud.dppView],
+      board: [this.videoHud.boardView, this.danserBoard.view], dpp: [this.videoHud.dppView],
       ovHp: [this.overlay.parts.ovHp], ovPlayer: [this.overlay.parts.ovPlayer], ovStars: [this.overlay.parts.ovStars], ovBpm: [this.overlay.parts.ovBpm],
       ovScore: [this.overlay.parts.ovScore], ovAcc: [this.overlay.parts.ovAcc], ovCombo: [this.overlay.parts.ovCombo], ovPp: [this.overlay.parts.ovPp],
       ovCounts: [this.overlay.parts.ovCounts], graph: [this.overlay.parts.graph], presses: [this.overlay.parts.presses],
@@ -1189,7 +1193,7 @@ export class PlayfieldRenderer {
       this.hudGroups.set(id, group);
       this.hud.addChild(group);
     }
-    this.hud.addChild(this.sectionSprite, this.sectionMark, this.hudOutline);
+    this.hud.addChild(this.sectionSprite, this.sectionMark, this.warningArrows.view, this.hudOutline);
     this.sectionSprite.anchor.set(0.5);
     this.sectionSprite.position.set(VIEW_W / 2, VIEW_H / 2);
     this.sectionMark.position.set(VIEW_W / 2, VIEW_H / 2);
@@ -1337,6 +1341,12 @@ export class PlayfieldRenderer {
     return this.videoHud.loadAvatars(board);
   }
 
+  /** Color elegido para el overlay cpol; null = el original. */
+  private overlayAccent(): number | null {
+    const color = this.gameplay.cpolColor;
+    return color === 'auto' ? this.bgAccent : /^#[0-9a-f]{6}$/i.test(color) ? parseInt(color.slice(1), 16) : null;
+  }
+
   private drawVideoHud(t: number): void {
     const g = this.gameplay;
     const stats = this.stats;
@@ -1353,14 +1363,22 @@ export class PlayfieldRenderer {
     const fromMap = g.leaderboardMetric === 'score' && this.online?.scoreRivals?.length ? this.online.scoreRivals : this.online?.rivals;
     const rivals = g.leaderboard || fromMap?.length ? (fromMap?.length ? fromMap : parseRivals(g.rivals)) : null;
     const me = { name: this.online?.playerName ?? this.results?.player ?? 'Tú', avatar: this.online?.playerAvatar };
-    // Los dedos ocupan el lado derecho del campo; el marcador pasa al izquierdo.
-    // Se asigna (no se acumula): sumarlo en cada fotograma lo sacaba de la pantalla.
-    this.videoHud.boardView.x = this.fingers ? -980 : 0;
+    // En automático cada estilo va a su lado habitual, y las tarjetas se apartan de los dedos.
+    const side = g.leaderboardSide !== 'auto' ? g.leaderboardSide
+      : g.leaderboardStyle === 'danser' || this.fingers ? 'left' : 'right';
+    this.videoHud.left = side === 'left';
+    this.videoHud.boardView.x = side === 'left' ? LEFT_SHIFT : 0;
+    this.videoHud.enterAt = this.map?.hitObjects[0] ? this.map.hitObjects[0].time - this.preempt : -Infinity;
     // Con el overlay, la tabla baja para dejar sitio a la gráfica.
     this.videoHud.boardView.y = g.videoOverlay ? 200 : 0;
     this.videoHud.cpol = g.videoOverlay;
-    // Los dedos ocupan el lado derecho del campo; el marcador pasa al izquierdo.
-    this.videoHud.update(t, live, rivals, me, g.showDpp && !g.videoOverlay, g.leaderboardMetric);
+    const danser = g.leaderboardStyle === 'danser';
+    this.videoHud.panels = g.leaderboardStyle === 'panels';
+    this.videoHud.accent = this.overlayAccent();
+    this.videoHud.update(t, live, danser ? null : rivals, me, g.showDpp && !g.videoOverlay, g.leaderboardMetric);
+    this.danserBoard.setSkin(this.skin);
+    this.danserBoard.update(t, live, danser ? rivals : null, me, g.leaderboardMetric,
+      (row) => this.videoHud.avatar(row ? row.avatar : me.avatar), side === 'right');
   }
 
   setResults(results: ResultsData | null): void {
@@ -1527,7 +1545,7 @@ export class PlayfieldRenderer {
       maxPp: this.maxPpSeries ? (time) => this.maxPpSeries!.at(time) : null,
       maxCombo: snap?.maxCombo ?? 0,
       hpStyle: g.cpolHpStyle,
-      accent: g.cpolColor === 'auto' ? this.bgAccent : /^#[0-9a-f]{6}$/i.test(g.cpolColor) ? parseInt(g.cpolColor.slice(1), 16) : null,
+      accent: this.overlayAccent(),
       hp: stats ? healthBarState(stats, t, rate, map.breaks).fill : 1,
       counts: (time) => {
         const at = stats ? statsAt(stats, time) : null;
@@ -1643,6 +1661,9 @@ export class PlayfieldRenderer {
     hide(g.showProgressBar, this.progressMeter, this.pie);
     this.drawCounters(t);
     this.drawVideoHud(t);
+    const map = this.map;
+    this.warningArrows.update(!!map && g.warningArrows && arrowsOn(warningBlinks(map.hitObjects[0]?.time ?? 0, this.preempt, map.breaks), t), this.skin,
+      this.videoHud.boardView.visible && (this.danserBoard.view.visible || g.leaderboard || !!this.online?.rivals.length));
     this.extraHud.update({
       t,
       counts: this.stats ? statsAt(this.stats, t) : null,
