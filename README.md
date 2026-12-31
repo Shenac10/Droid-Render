@@ -1,34 +1,77 @@
 # DroidRender
 
-Convierte tus replays de osu!droid en video, con un estilo inspirado en danser.
+Convierte tus replays de osu!droid en video, con estilo danser, osu!droid o cpol. Funciona en el navegador, en Android, en Google Colab y en Kaggle.
 
 [![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shenac10/Droid-Render/blob/main/colab/DroidRender_T4.ipynb)
 
-## Cómo usarlo
+- **Web:** https://shenac10.github.io/Droid-Render/
+- **Android:** [DroidRender 0.57.0 (APK)](apk/DroidRender-0.57.0.apk)
+
+## Qué puedes personalizar
+
+- **Preajustes:** Mi skin, Skin de danser, osu!droid y Estilo cpol.
+- **Estilo:** animaciones, sliders (incluido *std pc*), colores, spinner y tamaño de círculos.
+- **Cursor:** danser, tu skin u osu!droid, con tamaño, estela, brillo y color.
+- **HUD:** cada elemento se activa o desactiva; con **Mover elementos** se cambia su posición, tamaño y transparencia.
+- **Overlay cpol:** diseño Original o Barras, y varios colores.
+- **Marcador lateral:** Tarjetas cpol, Clásico o Danser, ordenado por score o dpp, a la izquierda o a la derecha.
+- **Extras:** flechas de aviso, gráfica de strain, aim error, storyboard, video de fondo y pantalla de resultados.
+- **Video:** de 1 a 240 FPS, desenfoque de movimiento y volumen de música y hitsounds.
+
+## Web
+
+1. Carga el replay (`.edr` / `.odr`).
+2. Opcional: carga el mapa (`.osz` / `.osu`). Sin él se intenta descargar el `.osu` por el MD5 del replay; para música y fondo necesitas el `.osz`.
+3. Opcional: carga una skin (`.osk` / `.zip`).
+4. Ajusta las **Opciones** y toca **Exportar**.
+
+La exportación se hace en tu equipo, así que la velocidad depende de él y del navegador.
+
+## Android
+
+Requiere Android 10 o superior. Los videos se guardan en `Descargas/DroidRender`.
+
+Si tienes la versión 0.51.0 u otra anterior, desinstálala antes: la 0.57.0 está firmada con otra clave.
+
+## Google Colab
 
 1. Abre el notebook con el botón de arriba.
 2. Ve a **Entorno de ejecución → Cambiar tipo de entorno → GPU T4**.
 3. Toca ▶ en cada paso, en orden:
-   - Preparar (tarda unos minutos)
-   - Subir el replay (`.edr` / `.odr`)
-   - Opcional: subir el mapa (`.osz` / `.osu`). Si no lo subes, DroidRender intenta recuperar el archivo `.osu` por el MD5 del replay. Para música, fondo, storyboard y vídeo del mapa, sí necesitas el `.osz`.
-   - Subir una skin (`.osk` / `.zip`), opcional
-   - Elegir las opciones
-   - Ver una vista previa
-   - Crear y descargar el video
+   1. Preparar (tarda unos minutos)
+   2. Subir el mapa (`.osz` / `.osu`), obligatorio
+   3. Subir el replay (`.edr` / `.odr`)
+   4. Subir una skin (`.osk` / `.zip`), opcional
+   5. Elegir las opciones
+   6. Ver la vista previa
+   7. Crear y descargar el video
 
 La primera vez, deja la duración en 10 segundos para probar. Pon 0 para el replay completo.
 
+`COMO_DANSER` (paso 7) codifica desde fotogramas sin comprimir: más calidad, pero más lento.
+
+## Kaggle
+
+Usa [`colab/DroidRender_Kaggle.ipynb`](colab/DroidRender_Kaggle.ipynb). Activa **GPU T4 x2** e **Internet**, añade el mapa, el replay y la skin con **Add Input**, y ejecuta las celdas en orden.
+
 ## Notas
 
-- La disponibilidad de la T4 depende de los límites de Colab.
+- La disponibilidad de la GPU depende de los límites de Colab y Kaggle.
 - La GPU se usa para dibujar; la codificación del video puede hacerse en CPU.
 - La vista previa puede diferir un poco del video final.
 
 ## Desarrollo local
 
     npm ci
-    npm run dev
+    npm run dev      # servidor local
+    npm test         # pruebas
+    npm run build    # compila en dist/
+
+Render sin interfaz (necesita Chrome y haber compilado antes):
+
+    node colab/render.mjs --beatmap mapa.osz --replay r.edr --skin skin.osk --fps 60
+
+El APK se genera con `android/build.sh` después de compilar. El historial de cambios está en [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## Créditos
 
