@@ -65,11 +65,22 @@ export class HitErrorMeter {
   }
 
   /** Dibuja en coordenadas locales (0,0)-(`meterWidth`, `METER_HEIGHT`). `hold` la mantiene visible al editar. */
-  update(hits: readonly TimingHit[], t: number, w: Windows, rate: number, showUr: boolean, hold = false): void {
+  update(hits: readonly TimingHit[], t: number, w: Windows, rate: number, showUr: boolean, hold = false, breaks: readonly { start: number; end: number }[] = []): void {
     const s = meterState(hits, t, w, rate);
+    const fadeMs = 180 * rate;
+    let breakAlpha = 1;
+    for (const b of breaks) {
+      if (t >= b.start && t < b.end) {
+        breakAlpha = t < b.start + fadeMs ? 1 - (t - b.start) / fadeMs : 0;
+        break;
+      }
+      if (t >= b.end && t < b.end + fadeMs) {
+        breakAlpha = Math.min(breakAlpha, (t - b.end) / fadeMs);
+      }
+    }
     const width = meterWidth(w), mid = width / 2, y = METER_HEIGHT / 2;
-    this.view.alpha = hold ? 1 : s.alpha;
-    this.base.clear().rect(0, 0, width, METER_HEIGHT).fill({ color: 0x000000, alpha: 0.6 });
+    this.view.alpha = hold ? 1 : s.alpha * breakAlpha;
+    this.base.clear();
     [w.h50, w.h100, w.h300].forEach((ms, i) => {
       this.base.rect(mid - ms * UNIT, y - BAR / 2, ms * UNIT * 2, BAR).fill(COLORS[2 - i]!);
     });
