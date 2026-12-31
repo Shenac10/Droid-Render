@@ -695,3 +695,23 @@ Hecho:
 - Círculos (danser): approach circles por encima de todos los objetos, número sin crecer al golpear (skins ≥ 2.0) y golpe a 1,8 en skins < 2.0; los golpes tardíos ya no se cortan.
 
 Pruebas: typecheck, build y capturas en Chrome headless con un spinner y skins sintéticos. Falta probar con una skin real.
+
+## Paso 57 — Rendimiento en ajustes exigentes — v0.49.0
+
+Hecho:
+- Motion blur mezclado en la GPU (`renderBlended`): ya no se copia cada subfotograma a un canvas 2D.
+- El snaking de sliders se redibuja cada ~2 osu!px y no en cada subfotograma.
+- Gráfica (cpol) y Strain: las curvas se dibujan una vez; después solo cambia el avance.
+- La barra de error prepara la lista de golpes una vez, y el recorrido del cursor reutiliza la pista.
+
+Medido en Chrome headless con SwiftShader (sin GPU real), vídeo cpol con blur 8/16:
+- Con el coste dominado por la CPU (canvas pequeño): ~22,5 → ~19,5 ms por fotograma (~13 %).
+- A 1080p (dominado por el relleno de píxeles por software): sin diferencia apreciable.
+- Capturas antes/después iguales salvo diferencias leves de redondeo en bordes con blur.
+
+Pendiente: medir en una T4 real. Se probó dibujar el HUD una sola vez por fotograma y se descartó (más lento).
+
+## Paso 58 (v0.50.0)
+- Overlay cpol: letras de ranking con los colores de DroidCard.
+- Basta con cargar el replay: el .osz se busca por MD5 y se descarga (la carga manual sigue y tiene prioridad). No probado contra los espejos reales.
+- Cursor danser: usa el cursor de la skin y tiñe la estela con el color de su `cursortrail` (salvo con «Cursor arcoíris»).

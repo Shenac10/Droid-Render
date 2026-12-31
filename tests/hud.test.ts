@@ -16,7 +16,9 @@ describe('barra de error', () => {
   });
   it('se apaga 5 s después del último golpe', () => {
     expect(meterState([{ time: 0, error: 0 }], 5000, w).alpha).toBe(0);
-    expect(meterState([], 0, w).alpha).toBe(0);
+  });
+  it('se ve desde el inicio, antes del primer golpe', () => {
+    expect(meterState([], 0, w).alpha).toBe(1);
   });
 });
 

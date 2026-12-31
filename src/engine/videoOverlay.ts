@@ -3,6 +3,7 @@
  * dificultad al final. Coordenadas de 1280×720 medidas en la grabación de referencia. Cada pieza es un
  * contenedor propio para poder moverla por separado. Todo sale del tiempo de beatmap.
  */
+import { cpolGradeColor } from './gradeColors';
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import type { FingerTrack } from '../replay/types';
 import { transition } from './rollingDigits';
@@ -162,7 +163,9 @@ class Accuracy extends Container {
     this.value.view.visible = this.grade.visible = s.show.score;
     if (!s.show.score) return;
     this.value.set(t, (time) => `${(s.accuracy(time) * 100).toFixed(2)}%`, 941, 31, 1);
-    put(this.grade, s.grade(t).replace(/H$/, ''), 947, 42);
+    const grade = s.grade(t);
+    this.grade.style.fill = cpolGradeColor(grade);
+    put(this.grade, grade.replace(/H$/, ''), 947, 42);
   }
 }
 
@@ -219,32 +222,39 @@ class ResultCounts extends Container {
 }
 
 class Graph extends Container {
+  private readonly curves = new Graphics();
   private readonly g = new Graphics();
   private readonly names = [label(12), label(12), label(12)];
+  private drawn: OverlayState['skills'] | null = null;
   constructor() {
     super();
-    this.addChild(this.g, ...this.names);
+    this.addChild(this.curves, this.g, ...this.names);
     ['aim', 'speed', 'reading'].forEach((name, i) => put(this.names[i]!, name, [32, 90, 158][i]!, 254));
   }
   update(t: number, s: OverlayState): void {
     const g = this.g.clear();
     for (const n of this.names) n.visible = s.show.graph;
+    this.curves.visible = s.show.graph;
     if (!s.show.graph) return;
     const X = 10, W = 199, BASE = 242, H = 100;
     const progress = clamp01((t - s.first) / Math.max(1, s.last - s.first));
-    const [speed, aim, reading] = s.skills;
-    const area = (v: readonly number[], color: number, alpha: number, line?: number): void => {
-      if (v.length < 2) return;
-      const pts = v.flatMap((y, i) => [X + (i / (v.length - 1)) * W, BASE - y * H]);
-      g.poly([X, BASE, ...pts, X + W, BASE]).fill({ color, alpha });
-      if (line === undefined) return;
-      g.moveTo(pts[0]!, pts[1]!);
-      for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i]!, pts[i + 1]!);
-      g.stroke({ width: 1, color: line, alpha: 0.9 });
-    };
-    area(speed, 0xffffff, 0.95);
-    area(aim, 0xa8e08a, 0.45, 0x6fd24a);
-    area(reading, 0xe0645a, 0.5, 0xe03030);
+    if (this.drawn !== s.skills) {
+      this.drawn = s.skills;
+      const curves = this.curves.clear();
+      const [speed, aim, reading] = s.skills;
+      const area = (v: readonly number[], color: number, alpha: number, line?: number): void => {
+        if (v.length < 2) return;
+        const pts = v.flatMap((y, i) => [X + (i / (v.length - 1)) * W, BASE - y * H]);
+        curves.poly([X, BASE, ...pts, X + W, BASE]).fill({ color, alpha });
+        if (line === undefined) return;
+        curves.moveTo(pts[0]!, pts[1]!);
+        for (let i = 2; i < pts.length; i += 2) curves.lineTo(pts[i]!, pts[i + 1]!);
+        curves.stroke({ width: 1, color: line, alpha: 0.9 });
+      };
+      area(speed, 0xffffff, 0.95);
+      area(aim, 0xa8e08a, 0.45, 0x6fd24a);
+      area(reading, 0xe0645a, 0.5, 0xe03030);
+    }
     // Lo que falta por jugar queda oscurecido.
     g.rect(X + W * progress, BASE - H - 2, W * (1 - progress), H + 2).fill({ color: 0x000000, alpha: 0.65 });
     [0xa8e08a, 0xffffff, 0xff1010].forEach((color, i) => g.roundRect([12, 70, 138][i]!, 250, 15, 8, 3).fill(color));

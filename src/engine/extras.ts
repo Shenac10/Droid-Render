@@ -64,7 +64,11 @@ export class Extras {
   readonly view = new Container();
   private readonly g = new Graphics();
   readonly aimView = new Graphics();
-  readonly strainView = new Graphics();
+  readonly strainView = new Container();
+  private readonly strainCurve = new Graphics();
+  /** La curva es fija; la barra de avance es lo único que cambia en cada fotograma. */
+  private readonly strainBar = new Graphics();
+  private drawnCurve: unknown = null;
   private readonly skillLegend = new Container();
   constructor() {
     this.view.addChild(this.g);
@@ -75,12 +79,13 @@ export class Extras {
       this.skillLegend.addChild(label);
     });
     this.view.addChild(this.skillLegend);
+    this.strainView.addChild(this.strainCurve, this.strainBar);
   }
 
   render(t: number, cfg: GameplayConfig, s: ExtrasState | null): void {
     const g = this.g.clear();
     this.aimView.clear();
-    this.strainView.clear();
+    this.strainView.visible = this.strainBar.visible = !!cfg.strainGraph && !!s?.map.hitObjects.length;
     this.skillLegend.visible = !!cfg.strainGraph;
     if (s && s.map.hitObjects.length) this.draw(t, cfg, s, g);
   }
@@ -111,17 +116,21 @@ export class Extras {
     }
     if (cfg.strainGraph) {
       const progress = (t - first) / Math.max(1, objects[objects.length - 1]!.time - first);
-      const { speed, aim, reading } = s.strain ?? { speed: [], aim: [], reading: [] };
-      const colors = [0x66ccff, 0x70e0a0, 0xf0b45b];
-      [speed, aim, reading].forEach((values, series) => {
-        if (!values.length) return;
-        const step = values.length > 1 ? 600 / (values.length - 1) : 0;
-        this.strainView.moveTo(340, 680 - values[0]! * 50);
-        values.forEach((v, i) => this.strainView.lineTo(340 + i * step, 680 - v * 50));
-        this.strainView.stroke({ width: 2, color: colors[series]!, alpha: 0.82 });
-      });
-      this.strainView.rect(340, 684, 600, 2).fill({ color: 0xffffff, alpha: 0.18 });
-      this.strainView.rect(340, 684, 600 * Math.max(0, Math.min(1, progress)), 2).fill({ color: 0xffffff, alpha: 0.6 });
+      if (this.drawnCurve !== s.strain) {
+        this.drawnCurve = s.strain;
+        this.strainCurve.clear();
+        const { speed, aim, reading } = s.strain ?? { speed: [], aim: [], reading: [] };
+        const colors = [0x66ccff, 0x70e0a0, 0xf0b45b];
+        [speed, aim, reading].forEach((values, series) => {
+          if (!values.length) return;
+          const step = values.length > 1 ? 600 / (values.length - 1) : 0;
+          this.strainCurve.moveTo(340, 680 - values[0]! * 50);
+          values.forEach((v, i) => this.strainCurve.lineTo(340 + i * step, 680 - v * 50));
+          this.strainCurve.stroke({ width: 2, color: colors[series]!, alpha: 0.82 });
+        });
+      }
+      this.strainBar.clear().rect(340, 684, 600, 2).fill({ color: 0xffffff, alpha: 0.18 })
+        .rect(340, 684, 600 * Math.max(0, Math.min(1, progress)), 2).fill({ color: 0xffffff, alpha: 0.6 });
     }
     if (cfg.beatPulse) {
       const tp = s.map.timingPoints.filter((p) => p.beatLength > 0 && p.time <= t).pop() ?? s.map.timingPoints.find((p) => p.beatLength > 0);

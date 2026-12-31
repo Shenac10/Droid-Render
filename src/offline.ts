@@ -67,11 +67,11 @@ export class OfflineSession {
   private renderer: PlayfieldRenderer | null = null;
   private scene: SessionScene | null = null;
   private replay: OdrReplay | null = null;
+  private track: CursorTrack | null = null;
   private skin: DroidSkin | null = null;
   private info: OfflineInfo | null = null;
   private scale = 1;
   private bundle: OszContents | null = null;
-  private blend: HTMLCanvasElement | null = null;
 
   async init(opts: { scale?: number; host?: HTMLElement } = {}): Promise<void> {
     this.scale = opts.scale ?? 1;
@@ -109,6 +109,7 @@ export class OfflineSession {
     const mods = src.mods ?? this.replay?.mods ?? [];
     const scene = buildScene(osuBytes, this.replay, mods);
     this.scene = scene;
+    this.track = null;
     const notes = [...pickNotes, ...scene.notes];
 
     this.skin?.stopAllSliderLoops();
@@ -208,34 +209,27 @@ export class OfflineSession {
   }
 
   /**
-   * Fotograma `i` con motion blur: dibuja `samples` subfotogramas y los mezcla en un canvas 2D. Con 1 muestra
-   * copia el fotograma normal. Devuelve siempre el mismo canvas, así que el codificador puede quedarse con él.
+   * Fotograma `i` con motion blur de `samples` subfotogramas, mezclados en la GPU. Con el cursor quieto se dibuja
+   * una sola vez. Devuelve siempre el canvas del renderer, así que el codificador puede quedarse con él.
    */
   drawBlendedFrame(i: number, samples: number): HTMLCanvasElement {
     const renderer = this.renderer;
     if (!renderer || !this.info) throw new Error('Llama a init() y load() primero');
-    const source = renderer.app.canvas as HTMLCanvasElement;
-    this.blend ??= document.createElement('canvas');
-    if (this.blend.width !== source.width || this.blend.height !== source.height) {
-      this.blend.width = source.width;
-      this.blend.height = source.height;
-    }
-    const g = this.blend.getContext('2d', { alpha: false })!;
-    for (const s of blurSamples(adaptiveSamples(samples, this.cursorMovement(i)))) {
-      const t = Math.max(this.info.startMs, Math.min(this.timeOfFrame(i + s.offset), this.info.endMs));
-      renderer.render(t);
-      renderer.app.render();
-      g.globalAlpha = s.alpha;
-      g.drawImage(source, 0, 0);
-    }
-    return this.blend;
+    const count = adaptiveSamples(samples, this.cursorMovement(i));
+    if (count <= 1) return this.drawFrame(i);
+    const { startMs, endMs } = this.info;
+    renderer.renderBlended(blurSamples(count).map((s) => ({
+      time: Math.max(startMs, Math.min(this.timeOfFrame(i + s.offset), endMs)), alpha: s.alpha,
+    })));
+    return renderer.app.canvas as HTMLCanvasElement;
   }
 
   /** Mayor recorrido de un cursor durante el fotograma `i`, en píxeles de salida. */
   private cursorMovement(i: number): number {
     const scene = this.scene!;
     const times = [-0.5, -0.25, 0, 0.25, 0.5].map((d) => this.timeOfFrame(i + d));
-    const track = new CursorTrack(scene.frames);
+    this.track ??= new CursorTrack(scene.frames);
+    const track = this.track;
     const paths = scene.fingers
       ? Array.from({ length: scene.fingers.count }, (_, id) => times.map((t) => scene.fingers!.fingerAt(id, t)))
       : [times.map((t) => track.cursorAt(t))];
