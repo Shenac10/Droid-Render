@@ -170,21 +170,23 @@ export class FingerTrack {
   }
 
   /**
-   * BPM del dedo en `t` a partir de sus `down` reales: mediana de los últimos intervalos (hasta 4) dentro del
-   * último segundo de vídeo. Un toque equivale a medio tiempo (dos dedos alternando en 1/4). 0 = sin ritmo.
+   * BPM del dedo en `t`, como en KeyOverlay de cyperdark (tosu): cada toque vale 30000 / ms desde el anterior
+   * y se promedian los últimos 5. Tras 1 s sin tocar vuelve a 0 y el promedio empieza de nuevo. Tiempo de vídeo.
    */
   tapBpm(id: number, t: number, rate: number): number {
     const list = this.presses[id];
-    if (!list) return 0;
-    const gaps: number[] = [];
-    for (let i = this.pressCount(id, t) - 1; i > 0 && gaps.length < 4 && t - list[i - 1]! <= 1000 * rate; i--) {
-      gaps.push(list[i]! - list[i - 1]!);
+    const last = this.pressCount(id, t) - 1;
+    if (!list || last < 1 || t - list[last]! > 1000 * rate) return 0;
+    let sum = 0, n = 0;
+    for (let i = last; i > 0 && n < 5; i--) {
+      const gap = (list[i]! - list[i - 1]!) / rate;
+      if (gap <= 0) continue;
+      sum += Math.round(Math.round(60000 / gap) / 2);
+      n++;
+      // El primer toque tras una pausa entra en el promedio ya vaciado; lo anterior no cuenta.
+      if (gap > 1000) break;
     }
-    if (!gaps.length) return 0;
-    gaps.sort((a, b) => a - b);
-    const mid = gaps.length >> 1;
-    const gap = gaps.length % 2 ? gaps[mid]! : (gaps[mid - 1]! + gaps[mid]!) / 2;
-    return gap > 0 ? Math.round((30000 * rate) / gap) : 0;
+    return n ? Math.round(sum / n) : 0;
   }
 
   /** Descansos del mapa: el primer cursor se queda donde se levantó el último dedo. */

@@ -61,11 +61,14 @@ describe('autoplay', () => {
 
 describe('BPM por dedo', () => {
   const downs = (times: number[]) => new FingerTrack([times.map((time) => ({ time, type: 'down' as const, x: 0, y: 0 }))]);
-  it('usa la mediana de los intervalos y aplica la velocidad', () => {
-    expect(downs([0, 150, 300, 452, 600]).tapBpm(0, 600, 1)).toBe(200);
+  it('promedia los últimos 5 valores y aplica la velocidad', () => {
+    expect(downs([0, 100, 250, 400, 550, 700, 850]).tapBpm(0, 850, 1)).toBe(200);
     expect(downs([0, 225, 450]).tapBpm(0, 450, 1.5)).toBe(200);
   });
-  it('queda vacío tras una pausa', () => {
+  it('empieza de nuevo tras una pausa', () => {
+    expect(downs([0, 150, 3000, 3150]).tapBpm(0, 3150, 1)).toBe(106);
+  });
+  it('vuelve a 0 tras una pausa', () => {
     expect(downs([0, 150]).tapBpm(0, 3000, 1)).toBe(0);
   });
 });

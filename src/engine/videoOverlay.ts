@@ -352,7 +352,7 @@ class Presses extends Container {
       const held = fingers.fingerAt(id, t) !== null;
       g.rect(1242, y, 5, h).fill({ color: held ? 0xf4c8ca : PINK, alpha: held ? 1 : 0.8 });
       const bpm = fingers.tapBpm(id, t, s.rate);
-      put(texts[2]!, bpm > 0 ? `${bpm}bpm` : '', 1228, y + h / 2);
+      put(texts[2]!, `${bpm}bpm`, 1228, y + h / 2);
       put(texts[0]!, String(fingers.pressCount(id, t)), 1263, y + 8);
       put(texts[1]!, `k${id + 1}`, 1263, y + 20);
     }
