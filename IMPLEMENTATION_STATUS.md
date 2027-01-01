@@ -1,5 +1,10 @@
 # DroidRender — estado de implementación
 
+## v0.63.1 — combobreak falso en sliders
+
+- Corregido: en mapas v8+ con SV distinto de 1x se generaban ticks que el juego no tiene y cortaban el combo de un FC.
+- APK 0.63.1 firmado con la clave de siempre; sin probar en teléfono.
+
 ## v0.58.0 — idioma, intro y outro cpol
 
 - Idioma español/inglés en la web, el APK, Colab y Kaggle (`src/i18n.ts`).

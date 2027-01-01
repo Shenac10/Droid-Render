@@ -100,6 +100,7 @@ export function parseBeatmap(text: string): Beatmap {
     sliderTickRate: num(diffKv, 'SliderTickRate', 1),
   };
 
+  const formatVersion = Number(/osu file format v(\d+)/.exec(text)?.[1] ?? 14);
   const timingPoints: TimingPoint[] = [];
   for (const line of sections.get('TimingPoints') ?? []) {
     const f = line.split(',');
@@ -207,9 +208,9 @@ export function parseBeatmap(text: string): Beatmap {
       const st = stateAt(states, time, defaultSampleSet);
       const velocity = 100 * difficulty.sliderMultiplier * st.sv; // px por beat
       const slideDuration = (pixelLength / velocity) * st.beatLength;
-      // The spatial tick distance is inversely proportional to inherited SV.
-      // Converting it back to time yields beatLength / (tickRate * SV).
-      const tickInterval = difficulty.sliderTickRate > 0 ? st.beatLength / (difficulty.sliderTickRate * st.sv) : Infinity;
+      // osu!droid (BeatmapHitObjectsParser): desde v8 la distancia entre ticks crece con el SV,
+      // así que su separación en tiempo no cambia. Antes de v8 la distancia es fija.
+      const tickInterval = difficulty.sliderTickRate > 0 ? st.beatLength / (difficulty.sliderTickRate * (formatVersion < 8 ? st.sv : 1)) : Infinity;
       const tickTimes: number[] = [];
       const repeatTimes: number[] = [];
       for (let span = 0; span < slides; span++) {

@@ -73,8 +73,15 @@ describe('parseBeatmap', () => {
     expect(sp.endTime).toBe(6000);
   });
 
+  it('desde v8 el SV no cambia la separación en tiempo de los ticks', () => {
+    const slider = parseBeatmap(OSU.replace('L|400:100,1,100', 'L|600:100,1,300')).hitObjects[2]!;
+    if (slider.kind !== 'slider') throw new Error('no es slider');
+    expect(slider.tickTimes).toHaveLength(1);
+    expect(slider.tickTimes[0]).toBeCloseTo(2500, 5);
+  });
+
   it('calcula ticks y lee sonidos/sample sets de cada borde del slider', () => {
-    const custom = parseBeatmap(OSU.replace(
+    const custom = parseBeatmap(OSU.replace(/osu file format v\d+/, 'osu file format v7').replace(
       'L|400:100,1,100',
       'L|600:100,2,300,0|2|4,1:2|2:3|3:1',
     ));
