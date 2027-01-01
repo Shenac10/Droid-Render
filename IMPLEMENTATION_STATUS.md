@@ -773,3 +773,10 @@ Pruebas: typecheck, pruebas, build y video en Chrome headless con datos sintéti
 
 - Recorrido de 1,8 s (antes 0,9) con curva de seno; subida en el top 8 de 0,5 s (antes 0,17).
 - APK 0.57.0 (`versionCode` 64), firmado con una clave nueva: la anterior no está en el repo, así que hay que desinstalar la app antes de instalarlo.
+
+## Vista previa sin cambio de tono — v0.61.0
+
+- Hecho: en la vista previa, DT, HT, CS y el selector de velocidad conservan el tono de la canción (WSOLA en un worker, `src/engine/stretch.worker.ts`); solo Nightcore lo cambia. Los hitsounds y bucles de slider suenan siempre a velocidad 1, como en el video exportado.
+- APK 0.61.0 (`versionCode` 68), firmado con una clave nueva (la anterior no está en el repo): desinstalar la app antes. Guardar `android/droidrender.keystore` para las siguientes versiones.
+- Pruebas: typecheck, build y 273 tests; comprobado en Chromium que un tono de 440 Hz se mantiene a 1,5x y 0,75x. Sin probar en un teléfono.
+- Limitación: al cambiar de velocidad, la canción tarda un momento en volver a sonar mientras se prepara.

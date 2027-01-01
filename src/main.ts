@@ -71,6 +71,7 @@ async function main(): Promise<void> {
     if (clock.playing) audio.start(clock.now(), clock.rate);
     else audio.stop();
   };
+  audio.onReady = syncAudio;
 
   const preloadCustomSamples = async (targetSkin: DroidSkin, targetMap: Beatmap, source: OszContents | null): Promise<void> => {
     if (!source) { targetSkin.clearMapSamples(); return; }
@@ -99,7 +100,9 @@ async function main(): Promise<void> {
     renderer.setResults(results);
     applyBounds();
 
-    audio.stop();
+    audio.clear();
+    // Solo Nightcore cambia el tono de la canción; DT, HT, CS y el selector de velocidad lo conservan.
+    audio.nightcore = fx?.applied.includes('NC') ?? false;
     skin?.stopAllSliderLoops();
     if (from && m.audioFilename) {
       const bytes = findFile(from, m.audioFilename);
@@ -129,6 +132,7 @@ async function main(): Promise<void> {
     clock.seek(startMs);
     previousRenderTime = startMs;
     audio.stop();
+    audio.prepare(clock.rate);
   };
 
   /** Combina beatmap + replay según lo cargado, eligiendo la dificultad por MD5. */
@@ -310,6 +314,7 @@ async function main(): Promise<void> {
 
   rateSel.addEventListener('change', () => {
     clock.setRate(Number(rateSel.value));
+    audio.prepare(clock.rate);
     skin?.stopAllSliderLoops();
     syncAudio();
   });
@@ -366,16 +371,16 @@ async function main(): Promise<void> {
         const edgeIndex = event.edgeIndex ?? 0;
         if (event.kind === 'head' && slider) {
           const set = (slider.sampleSet === 1 || slider.sampleSet === 2 || slider.sampleSet === 3 ? slider.sampleSet : 0) as 0 | 1 | 2 | 3;
-          void skin.ensureSliderLoop(event.objectIndex, clock.rate, set, obj.sampleIndex, obj.sampleVolume / 100, sliderLoopSample(obj.hitSound));
+          void skin.ensureSliderLoop(event.objectIndex, 1, set, obj.sampleIndex, obj.sampleVolume / 100, sliderLoopSample(obj.hitSound));
         }
         if (event.kind === 'edge' && slider && edgeIndex === slider.slides) skin.stopSliderLoop(event.objectIndex);
         // La elección de muestras es la misma que usa el mezclador offline (src/audioPlan.ts).
         for (const cue of cuesForEvent(event, skin.config.layeredHitSounds)) {
           const ref = cue.sample;
-          if (ref.type === 'skinSound') void skin.playSkinSound(ref.name, clock.rate);
-          else if (ref.type === 'custom') void skin.playCustomSample(ref.filename, clock.rate, cue.volume);
-          else if (ref.sample === 'slidertick') void skin.playSliderSample('slidertick', clock.rate, ref.set, ref.index, cue.volume);
-          else void skin.playHitSound(ref.sample.slice(3) as 'normal' | 'whistle' | 'finish' | 'clap', clock.rate, ref.set, ref.index, cue.volume);
+          if (ref.type === 'skinSound') void skin.playSkinSound(ref.name);
+          else if (ref.type === 'custom') void skin.playCustomSample(ref.filename, 1, cue.volume);
+          else if (ref.sample === 'slidertick') void skin.playSliderSample('slidertick', 1, ref.set, ref.index, cue.volume);
+          else void skin.playHitSound(ref.sample.slice(3) as 'normal' | 'whistle' | 'finish' | 'clap', 1, ref.set, ref.index, cue.volume);
         }
       }
       // Reconcile loop samples against the current playback position. A seek,
@@ -387,7 +392,7 @@ async function main(): Promise<void> {
         if (t < slider.time || t >= slider.endTime) continue;
         activeLoops.add(event.objectIndex);
         const set = (slider.sampleSet === 1 || slider.sampleSet === 2 || slider.sampleSet === 3 ? slider.sampleSet : 0) as 0 | 1 | 2 | 3;
-        void skin.ensureSliderLoop(event.objectIndex, clock.rate, set, slider.sampleIndex, slider.sampleVolume / 100, sliderLoopSample(slider.hitSound));
+        void skin.ensureSliderLoop(event.objectIndex, 1, set, slider.sampleIndex, slider.sampleVolume / 100, sliderLoopSample(slider.hitSound));
       }
       skin.stopSliderLoopsExcept(activeLoops);
     }
