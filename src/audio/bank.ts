@@ -28,6 +28,7 @@ export class SoundBank {
         const d = path.split('/').length;
         if ((depth.get(name) ?? Infinity) <= d) continue;
         depth.set(name, d);
+        if (bytes.length === 0) this.silenced.add(name.replace(/\.\w+$/, ''));
         if (bytes.length > 0) this.skinSounds.set(name, { key: `skin:${name}`, bytes });
       }
     }
@@ -45,6 +46,10 @@ export class SoundBank {
       this.mapFiles.set(base, entry);
     }
   }
+
+  /** La skin trae el archivo vacío a propósito para silenciar ese sonido. */
+  private readonly silenced = new Set<string>();
+  isSilenced(name: string): boolean { return this.silenced.has(name); }
 
   get skinSoundCount(): number { return this.skinSounds.size; }
 

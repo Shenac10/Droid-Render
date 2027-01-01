@@ -15,6 +15,9 @@ let lang: Lang = read();
 export const getLang = (): Lang => lang;
 
 export const EN: Record<string, string> = {
+  'Hay una actualización': 'Update available',
+  'Más tarde': 'Later',
+  'Actualizar': 'Update',
   'Barra de error': 'Error bar',
   'Error de colores': 'Colour error',
   'Progreso': 'Progress',

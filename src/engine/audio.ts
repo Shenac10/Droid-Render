@@ -1,3 +1,4 @@
+import { defaultComboBreak } from '../audio/comboBreakDefault';
 import StretchWorker from './stretch.worker?worker&inline';
 
 /** Reproduce la pista del mapa siguiendo el reloj. Si no hay audio cargado no hace nada. */
@@ -81,6 +82,19 @@ export class AudioPlayer {
       src.start(this.ctx.currentTime + -offsetMs / 1000 / rate, 0);
     }
     this.source = src;
+  }
+
+  /** Combobreak por defecto, para cuando ni la skin ni el mapa traen uno. */
+  playComboBreak(): void {
+    this.ctx ??= new AudioContext();
+    void this.ctx.resume();
+    const samples = defaultComboBreak(this.ctx.sampleRate);
+    const buffer = this.ctx.createBuffer(1, samples.length, this.ctx.sampleRate);
+    buffer.copyToChannel(samples, 0);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(this.ctx.destination);
+    src.start();
   }
 
   stop(): void {

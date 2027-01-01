@@ -5,6 +5,7 @@
  * `MixDecoder`. Fotograma i ↔ beatmap `startMs + i·(1000/fps)·rate`, así que un instante de beatmap `t` cae en el segundo
  * de vídeo `(t − startMs) / rate / 1000`. DT/HT conservan el tono de la canción; NC lo sube; los hitsounds no cambian de tono.
  */
+import { defaultComboBreak } from './comboBreakDefault';
 import { findFile, type OszContents } from '../beatmap/osz';
 import { cuesForEvent, sliderLoopSample, type SampleRef } from '../audioPlan';
 import type { OdrReplay } from '../replay/odr';
@@ -131,6 +132,9 @@ export async function mixScene(input: MixSceneInput): Promise<AudioMixResult> {
   let loops = 0;
 
   const endSec = durationMs / 1000;
+  const mono = defaultComboBreak(SAMPLE_RATE);
+  const comboBreak: Pcm = { data: new Float32Array(mono.length * 2), frames: mono.length };
+  mono.forEach((v, i) => { comboBreak.data[i * 2] = comboBreak.data[i * 2 + 1] = v; });
   const total = scene.soundSchedule.length;
   let done = 0;
   for (const event of scene.soundSchedule) {
@@ -141,6 +145,10 @@ export async function mixScene(input: MixSceneInput): Promise<AudioMixResult> {
     if (at < -0.05 || at > endSec) continue;
     for (const cue of cuesForEvent(event, layeredHitSounds)) {
       const entry = bank.resolve(cue.sample);
+      if (!entry && cue.sample.type === 'skinSound' && cue.sample.name === 'combobreak' && !bank.isSilenced('combobreak')) {
+        if (addClip(track, comboBreak, at, cue.volume * effects)) played++;
+        continue;
+      }
       if (!entry) { missingCount++; missing.add(describeRef(cue.sample)); continue; }
       const pcm = await getPcm(entry.key, entry.bytes);
       if (addClip(track, pcm, at, cue.volume * effects)) played++;

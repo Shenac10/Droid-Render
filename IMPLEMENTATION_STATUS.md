@@ -780,3 +780,9 @@ Pruebas: typecheck, pruebas, build y video en Chrome headless con datos sintéti
 - APK 0.61.0 (`versionCode` 68), firmado con la misma clave que 0.58.0–0.60.0: se instala encima. La clave no está en el repo; para compilar, copiarla a `android/droidrender.keystore`.
 - Pruebas: typecheck, build y 273 tests; comprobado en Chromium que un tono de 440 Hz se mantiene a 1,5x y 0,75x. Sin probar en un teléfono.
 - Limitación: al cambiar de velocidad, la canción tarda un momento en volver a sonar mientras se prepara.
+
+## Aviso de actualización y combobreak — v0.62.0
+
+- Hecho: la app de Android consulta la última Release al abrir y muestra un pop-up si es más nueva (`src/updateCheck.ts`). Requiere publicar la Release con tag `vX.Y.Z` y el APK adjunto.
+- Hecho: combobreak propio sintetizado cuando ni la skin ni el mapa traen uno (vista previa y video); suena al perder un combo de más de 30, como osu!droid.
+- Sin probar en un teléfono.

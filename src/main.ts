@@ -1,4 +1,5 @@
 import { watchLanguage } from './i18n';
+import { checkForUpdate } from './updateCheck';
 import { loadOnlineBoard } from './replay/onlineLeaderboard';
 import { Texture } from 'pixi.js';
 import { parseBeatmap } from './beatmap/parser';
@@ -25,6 +26,8 @@ import { setupHudEditor } from './hudEditor';
 import { setupExportUi } from './export/ui';
 import { setupUi } from './ui';
 
+declare const __APP_VERSION__: string;
+
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
   if (!el) throw new Error(`Falta #${id}`);
@@ -33,6 +36,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
 
 async function main(): Promise<void> {
   setupUi();
+  void checkForUpdate(__APP_VERSION__);
   const renderer = await PlayfieldRenderer.create($('stage'));
   const clock = new PlaybackClock();
   const audio = new AudioPlayer();
@@ -362,6 +366,8 @@ async function main(): Promise<void> {
     }
     void renderer.seekVideo(t);
     renderer.render(t);
+    if (clock.playing && t >= previousRenderTime && soundSchedule.some((e) => e.kind === 'comboBreak' && e.time > previousRenderTime && e.time <= t)
+      && !skin?.providesSound('combobreak')) audio.playComboBreak();
     if (clock.playing && map && skin && t >= previousRenderTime) {
       for (const event of soundSchedule) {
         if (event.time <= previousRenderTime || event.time > t) continue;

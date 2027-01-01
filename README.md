@@ -5,7 +5,7 @@ Convierte tus replays de osu!droid en video, con estilo danser, osu!droid o cpol
 [![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shenac10/Droid-Render/blob/main/colab/DroidRender_T4.ipynb)
 
 - **Web:** https://shenac10.github.io/Droid-Render/
-- **Android:** [DroidRender 0.61.0 (APK)](apk/DroidRender-0.61.0.apk) · [última Release](https://github.com/Shenac10/Droid-Render/releases/latest)
+- **Android:** [DroidRender 0.62.0 (APK)](apk/DroidRender-0.62.0.apk) · [última Release](https://github.com/Shenac10/Droid-Render/releases/latest)
 
 ## Qué puedes personalizar
 

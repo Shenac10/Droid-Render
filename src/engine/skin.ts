@@ -549,6 +549,11 @@ export class DroidSkin {
     return entry?.[1] ?? null;
   }
 
+  /** true si la skin o el mapa traen ese sonido (aunque esté vacío para silenciarlo). */
+  providesSound(name: string): boolean {
+    return [...this.entries.map((e) => e.name), ...this.mapSamples.keys()].some((k) => k.split('/').pop()!.startsWith(`${name}.`));
+  }
+
   async playHitSound(type: SkinSound = 'normal', rate = 1, sampleSet: SkinSampleSet = 0, sampleIndex = 0, volume = 1): Promise<void> {
     await this.playSample(`hit${type}`, rate, sampleSet, sampleIndex, volume);
   }
