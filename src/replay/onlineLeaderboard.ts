@@ -21,7 +21,11 @@ export interface OnlineBoard { playerName: string; playerAvatar?: string; player
   /** La misma tabla pedida por puntuación (la principal viene por pp). */
   scoreRivals?: BoardRow[];
   /** Nombre en el servidor cuando esta jugada figura con otro (cambio de nombre). */
-  serverName?: string }
+  serverName?: string;
+  /** Puntuación que el servidor da a esta jugada (puede no ser la del replay). */
+  playScore?: number }
+/** Datos del replay con los que se reconoce la jugada en el marcador. */
+export interface Play { score: number; combo?: number; accuracy?: number; mods?: readonly string[] }
 export type OnlineResult = { board: OnlineBoard; note: string } | { board: null; note: string };
 
 const SOURCES = [
@@ -49,15 +53,18 @@ function parseRow(p: Record<string, unknown> | null): BoardRow[] {
   const lower = new Map(Object.entries(p).map(([k, v]) => [k.toLowerCase(), v]));
   const pick = (...keys: string[]): unknown => keys.map((k) => lower.get(k)).find((v) => v !== undefined && v !== null);
   const uid = Number(pick('userid', 'uid', 'playerid', 'user_id')) || undefined;
-  const given = str(pick('avatarurl', 'avatar'));
-  const avatar = given && /^https?:/.test(given) ? given.replace(/^http:/, 'https:') : uid ? avatarUrl(uid) : undefined;
+  const raw = str(pick('avatarurl', 'avatar'));
+  // La API del juego manda la foto como ruta relativa, y en ella va el id.
+  const given = raw?.startsWith('/') ? `https://new.osudroid.moe${raw}` : raw;
+  const id = uid ?? (Number(raw?.match(/\/userid\/(\d+)/)?.[1]) || undefined);
+  const avatar = given && /^https?:/.test(given) ? given.replace(/^http:/, 'https:') : id ? avatarUrl(id) : undefined;
   if (pp !== undefined) row.pp = pp;
   if (acc !== undefined) row.accuracy = acc <= 1 ? acc * 100 : acc;
   if (combo !== undefined) row.combo = combo;
   if (grade) row.grade = grade;
   if (Array.isArray(mods)) row.mods = mods.flatMap((m: { acronym?: unknown }) => str(m?.acronym) ?? []);
   if (avatar) row.avatar = avatar;
-  if (uid) row.uid = uid;
+  if (id) row.uid = id;
   return [row];
 }
 
@@ -65,7 +72,7 @@ function parseRow(p: Record<string, unknown> | null): BoardRow[] {
  * Filas del mapa sin las del propio jugador (su fila la dibuja el replay, en vivo).
  * No hace falta que el replay figure en el marcador.
  */
-export function matchBoard(data: unknown, playerName: string, playScore = 0): OnlineBoard | null {
+export function matchBoard(data: unknown, playerName: string, play?: Play): OnlineBoard | null {
   // osudroid-hub devuelve una lista {username, score}; la API del juego, {Top50Plays: [{Username, MapTotalScore}]}.
   const plays = Array.isArray(data) ? data : (data as { Top50Plays?: unknown } | null)?.Top50Plays;
   if (!Array.isArray(plays)) return null;
@@ -73,13 +80,22 @@ export function matchBoard(data: unknown, playerName: string, playScore = 0): On
   if (!rows.length) return null;
   const name = playerName.trim().toLowerCase();
   const named = (r: BoardRow): boolean => r.name.trim().toLowerCase() === name;
-  // Tras un cambio de nombre, la jugada se reconoce por su puntuación exacta.
-  const same = playScore > 0 ? rows.find((r) => r.score === playScore && !named(r)) : undefined;
+  const modKey = (mods: readonly string[] = []): string => mods.filter((m) => m !== 'RV6').sort().join();
+  /** Misma jugada: puntuación idéntica, o combo, precisión y mods (con 100 % habría demasiados empates). */
+  const isPlay = (r: BoardRow): boolean => !!play && (r.score === play.score
+    || (play.accuracy !== undefined && play.accuracy < 100 && r.combo === play.combo && r.accuracy !== undefined
+      && Math.abs(r.accuracy - play.accuracy) < 0.001 && modKey(r.mods) === modKey(play.mods)));
+  const own = rows.find((r) => named(r) && isPlay(r));
+  // Tras un cambio de nombre, la jugada se reconoce por sus datos, y solo si no hay dudas.
+  const others = rows.filter((r) => !named(r) && isPlay(r));
+  const same = !rows.some(named) && others.length === 1 ? others[0] : undefined;
+  const ours = own ?? same;
   const isMe = (r: BoardRow): boolean => named(r) || (!!same && r.name === same.name);
-  const me = same ?? rows.find(named);
+  const me = ours ?? rows.find(named);
   return {
     playerName: same?.name ?? playerName,
     ...(same ? { serverName: same.name } : {}),
+    ...(ours ? { playScore: ours.score } : {}),
     ...(me?.avatar ? { playerAvatar: me.avatar } : {}),
     ...(me?.uid ? { playerUid: me.uid } : {}),
     rivals: rows.filter((r) => !isMe(r)),
@@ -167,7 +183,16 @@ export async function fillAvatars(rows: BoardRow[], hash: string, fetcher: typeo
   await Promise.all(Array.from({ length: 3 }, worker));
 }
 
-type PlayInfo = Pick<OdrReplay, 'beatmapMD5' | 'playerName'> & { stats?: Pick<OdrReplay['stats'], 'score'> };
+type PlayInfo = Pick<OdrReplay, 'beatmapMD5' | 'playerName'> & Partial<Pick<OdrReplay, 'stats' | 'mods'>>;
+
+function playOf({ stats, mods }: PlayInfo): Play | undefined {
+  if (!stats) return undefined;
+  const total = stats.h300 + stats.h100 + stats.h50 + stats.misses;
+  return {
+    score: stats.score, combo: stats.maxCombo, mods: mods?.map((m) => m.acronym) ?? [],
+    ...(total ? { accuracy: (300 * stats.h300 + 100 * stats.h100 + 50 * stats.h50) / (3 * total) } : {}),
+  };
+}
 
 async function loadRows(replay: PlayInfo, fetcher: typeof fetch): Promise<OnlineResult> {
   let failure = '';
@@ -176,7 +201,7 @@ async function loadRows(replay: PlayInfo, fetcher: typeof fetch): Promise<Online
     try {
       const res = await fetcher(url(encodeURIComponent(replay.beatmapMD5)), { signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const board = matchBoard(await res.json(), replay.playerName, replay.stats?.score);
+      const board = matchBoard(await res.json(), replay.playerName, playOf(replay));
       answered = true;
       if (board) return { board, note: `marcador del mapa: ${board.rivals.length} rivales` };
     } catch (e) {
@@ -190,7 +215,9 @@ export async function loadOnlineBoard(replay: PlayInfo, fetcher: typeof fetch = 
   const [result, ownProfile] = await Promise.all([loadRows(replay, fetcher), loadProfile(replay.playerName, fetcher)]);
   if (result.board) {
     const byScore = await getJson(`https://new.osudroid.moe/api2/game/leaderboard/?hash=${encodeURIComponent(replay.beatmapMD5)}&type=score`, fetcher);
-    const scored = matchBoard(byScore, replay.playerName, replay.stats?.score);
+    const scored = matchBoard(byScore, replay.playerName, playOf(replay));
+    const playScore = scored?.playScore ?? result.board.playScore;
+    if (playScore) result.board.playScore = playScore;
     // El cambio de nombre puede verse solo en una de las dos tablas: se quita de ambas.
     const alias = result.board.serverName ?? scored?.serverName;
     const others = (r: BoardRow): boolean => r.name !== alias;

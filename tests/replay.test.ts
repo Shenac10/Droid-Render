@@ -72,3 +72,13 @@ describe('BPM por dedo', () => {
     expect(downs([0, 150]).tapBpm(0, 3000, 1)).toBe(0);
   });
 });
+
+describe('carriles en full drag', () => {
+  const press = (time: number, x: number, y: number, dur = 50) =>
+    [{ time, type: 'down' as const, x, y }, { time: time + dur, type: 'up' as const, x, y }];
+  it('reparte los toques por posición aunque compartan id', () => {
+    const drag = [{ time: 0, type: 'down' as const, x: 0, y: 0 }, { time: 900, type: 'move' as const, x: 600, y: 0 }, { time: 1000, type: 'up' as const, x: 600, y: 0 }];
+    const track = new FingerTrack([drag, [...press(100, -60, 260), ...press(300, -60, 40), ...press(500, -60, 260)], press(200, -60, 45)]);
+    expect([0, 1, 2].map((id) => track.lanes.pressCount(id, 1000))).toEqual([2, 2, 1]);
+  });
+});

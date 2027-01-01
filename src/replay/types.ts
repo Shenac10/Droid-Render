@@ -189,6 +189,13 @@ export class FingerTrack {
     return n ? Math.round(sum / n) : 0;
   }
 
+  private laneTrack: FingerTrack | null = null;
+
+  /** Carriles del panel de teclas (ver `keyLanes`). */
+  get lanes(): FingerTrack {
+    return (this.laneTrack ??= new FingerTrack(keyLanes(this.fingers)));
+  }
+
   /** Descansos del mapa: el primer cursor se queda donde se levantó el último dedo. */
   holdDuring: readonly { start: number; end: number }[] = [];
 
@@ -260,4 +267,66 @@ export class FingerTrack {
     }
     return out;
   }
+}
+
+/** Recorrido (px de osu!) a partir del cual una pulsación es de arrastre. */
+const DRAG_TRAVEL = 500;
+
+/**
+ * En full drag los toques no se reparten por id: Android da a cada toque el primer id libre, así que los dos
+ * dedos de los streams comparten e intercambian número. Aquí se reparten por posición: k1 = el de arriba (o
+ * izquierda), k2 = el de abajo (o derecha) y k3 = el que arrastra. Sin full drag, cada id conserva su carril.
+ */
+export function keyLanes(fingers: FingerEvent[][]): FingerEvent[][] {
+  const presses: { events: FingerEvent[]; travel: number }[] = [];
+  for (const events of fingers) {
+    let press: (typeof presses)[number] | null = null;
+    for (const e of events) {
+      if (e.type === 'down') presses.push(press = { events: [e], travel: 0 });
+      else if (press) {
+        const prev = press.events[press.events.length - 1]!;
+        press.travel += Math.hypot(e.x - prev.x, e.y - prev.y);
+        press.events.push(e);
+        if (e.type === 'up') press = null;
+      }
+    }
+  }
+  if (!presses.length) return fingers;
+  const start = (p: (typeof presses)[number]): number => p.events[0]!.time;
+  const end = (p: (typeof presses)[number]): number => p.events[p.events.length - 1]!.time;
+  presses.sort((a, b) => start(a) - start(b));
+  // Full drag: el arrastre ocupa al menos la mitad de la partida.
+  const drags = presses.filter((p) => p.travel >= DRAG_TRAVEL);
+  const span = Math.max(...presses.map(end)) - start(presses[0]!);
+  if (drags.reduce((sum, p) => sum + end(p) - start(p), 0) < span / 2) return fingers;
+  const taps = presses.filter((p) => p.travel < DRAG_TRAVEL);
+  // Dos grupos (2-medianas, para que unos pocos toques sueltos no arrastren el corte) en el eje que más separa.
+  const split = (axis: 'x' | 'y'): { gap: number; middle: number } => {
+    const values = taps.map((p) => p.events[0]![axis]).sort((m, n) => m - n);
+    const median = (list: number[]): number => list[list.length >> 1]!;
+    let a = values[Math.floor(values.length * 0.1)]!, b = values[Math.floor(values.length * 0.9)]!;
+    for (let i = 0; i < 12; i++) {
+      const middle = (a + b) / 2;
+      const low = values.filter((v) => v <= middle), high = values.filter((v) => v > middle);
+      if (!low.length || !high.length) break;
+      a = median(low);
+      b = median(high);
+    }
+    return { gap: b - a, middle: (a + b) / 2 };
+  };
+  if (taps.length < 2) return fingers;
+  const x = split('x'), y = split('y');
+  const axis = y.gap >= x.gap ? 'y' : 'x';
+  const { gap, middle } = axis === 'y' ? y : x;
+  if (gap < 60) return fingers;
+  const lanes: FingerEvent[][] = [[], [], []];
+  for (const p of presses) {
+    const lane = lanes[p.travel >= DRAG_TRAVEL ? 2 : p.events[0]![axis] <= middle ? 0 : 1]!;
+    // Si la anterior del mismo carril seguía pulsada, termina donde empieza esta.
+    while (lane.length && lane[lane.length - 1]!.time >= start(p) && lane[lane.length - 1]!.type !== 'down') lane.pop();
+    const last = lane[lane.length - 1];
+    if (last && last.type !== 'up') lane.push({ ...last, type: 'up', time: start(p) });
+    lane.push(...p.events);
+  }
+  return lanes;
 }

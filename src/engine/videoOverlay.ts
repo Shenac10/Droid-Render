@@ -328,7 +328,7 @@ class Presses extends Container {
   constructor() { super(); this.addChild(this.g, ...this.counts, ...this.keys, ...this.bpms); }
   update(t: number, s: OverlayState): void {
     const g = this.g.clear();
-    const fingers = s.show.keys ? s.fingers : null;
+    const fingers = s.show.keys ? s.fingers?.lanes ?? null : null;
     // Como en las teclas clásicas: dos carriles siempre; el 3.º y 4.º solo si ese dedo ya ha tocado.
     for (const id of [0, 1, 2, 3]) {
       const texts = [this.counts[id]!, this.keys[id]!, this.bpms[id]!];

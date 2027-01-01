@@ -36,9 +36,18 @@ describe('fotos del marcador', () => {
 });
 
 describe('cambio de nombre', () => {
-  it('no repite la propia jugada como rival', () => {
-    const board = matchBoard([{ username: 'Nuevo', score: 89622720 }, { username: 'Otro', score: 5 }], 'Viejo', 89622720)!;
+  const row = { Username: 'Nuevo', MapTotalScore: 116667272, MapCombo: 2492, MapAccuracy: 0.976966, MapPP: 545.404,
+    Mods: [{ acronym: 'FL' }, { acronym: 'PR' }], AvatarUrl: '/api2/frontend/avatar/userid/220890?size=128' };
+  const play = { score: 89622720, combo: 2492, accuracy: 97.69661, mods: ['PR', 'FL'] };
+  it('reconoce la jugada aunque cambien el nombre y la puntuación', () => {
+    const board = matchBoard({ Top50Plays: [row, { Username: 'Otro', MapTotalScore: 5 }] }, 'Viejo', play)!;
     expect(board.playerName).toBe('Nuevo');
+    expect(board.playScore).toBe(116667272);
+    expect(board.playerUid).toBe(220890);
+    expect(board.playerAvatar).toBe('https://new.osudroid.moe/api2/frontend/avatar/userid/220890?size=128');
     expect(board.rivals.map((r) => r.name)).toEqual(['Otro']);
+  });
+  it('no quita a nadie si hay dos jugadas iguales', () => {
+    expect(matchBoard({ Top50Plays: [row, { ...row, Username: 'Otro' }] }, 'Viejo', play)!.rivals).toHaveLength(2);
   });
 });

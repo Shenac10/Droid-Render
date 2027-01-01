@@ -59,7 +59,7 @@ export class ExtraHud {
       if (s.counts) text.text = `${['100', '50', 'X'][i]}: ${[s.counts.n100, s.counts.n50, s.counts.misses][i]}`;
     });
     this.boxes.clear();
-    const fingers = s.show.keys ? s.fingers : null;
+    const fingers = s.show.keys ? s.fingers?.lanes ?? null : null;
     // Los dos primeros dedos siempre; el 3.º y 4.º solo si ya han tocado.
     this.keys.forEach((key, id) => {
       const count = fingers ? fingers.pressCount(id, s.t) : 0;

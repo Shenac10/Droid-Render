@@ -1329,7 +1329,8 @@ export class PlayfieldRenderer {
     const stats = this.stats;
     const mods = this.results?.mods ?? [];
     const live: Live | null = this.judgments && stats ? {
-      score: (time) => this.scoreSeries?.at(time) ?? 0,
+      // En la escala del servidor, para compararla con las de los rivales.
+      score: (time) => Math.round((this.scoreSeries?.at(time) ?? 0) * this.boardScale()),
       pp: this.ppSeries ? (time) => this.ppSeries!.at(time) : null,
       maxPp: this.maxPpSeries ? (time) => this.maxPpSeries!.at(time) : null,
       combo: (time) => statsAt(stats, time).combo,
@@ -1356,6 +1357,11 @@ export class PlayfieldRenderer {
     this.danserBoard.setSkin(this.skin);
     this.danserBoard.update(t, live, danser ? rivals : null, me, g.leaderboardMetric,
       (row) => this.videoHud.avatar(row ? row.avatar : me.avatar), side === 'right');
+  }
+
+  private boardScale(): number {
+    const server = this.online?.playScore, final = this.stats?.final.score;
+    return server && final ? server / final : 1;
   }
 
   setResults(results: ResultsData | null): void {
