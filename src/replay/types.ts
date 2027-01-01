@@ -169,6 +169,24 @@ export class FingerTrack {
     return list ? lastIndexAtOrBefore(list, t, (v) => v) + 1 : 0;
   }
 
+  /**
+   * BPM del dedo en `t` a partir de sus `down` reales: mediana de los últimos intervalos (hasta 4) dentro del
+   * último segundo de vídeo. Un toque equivale a medio tiempo (dos dedos alternando en 1/4). 0 = sin ritmo.
+   */
+  tapBpm(id: number, t: number, rate: number): number {
+    const list = this.presses[id];
+    if (!list) return 0;
+    const gaps: number[] = [];
+    for (let i = this.pressCount(id, t) - 1; i > 0 && gaps.length < 4 && t - list[i - 1]! <= 1000 * rate; i--) {
+      gaps.push(list[i]! - list[i - 1]!);
+    }
+    if (!gaps.length) return 0;
+    gaps.sort((a, b) => a - b);
+    const mid = gaps.length >> 1;
+    const gap = gaps.length % 2 ? gaps[mid]! : (gaps[mid - 1]! + gaps[mid]!) / 2;
+    return gap > 0 ? Math.round((30000 * rate) / gap) : 0;
+  }
+
   /** Descansos del mapa: el primer cursor se queda donde se levantó el último dedo. */
   holdDuring: readonly { start: number; end: number }[] = [];
 

@@ -1338,7 +1338,7 @@ export class PlayfieldRenderer {
       mods,
     } : null;
     const fromMap = g.leaderboardMetric === 'score' && this.online?.scoreRivals?.length ? this.online.scoreRivals : this.online?.rivals;
-    const rivals = g.leaderboard || fromMap?.length ? (fromMap?.length ? fromMap : parseRivals(g.rivals)) : null;
+    const rivals = g.leaderboard ? (fromMap?.length ? fromMap : parseRivals(g.rivals)) : null;
     const me = { name: this.online?.playerName ?? this.results?.player ?? tr('Tú'), avatar: this.online?.playerAvatar };
     // En automático cada estilo va a su lado habitual, y las tarjetas se apartan de los dedos.
     const side = g.leaderboardSide !== 'auto' ? g.leaderboardSide
@@ -1641,7 +1641,7 @@ export class PlayfieldRenderer {
     this.drawVideoHud(t);
     const map = this.map;
     this.warningArrows.update(!!map && g.warningArrows && arrowsOn(warningBlinks(map.hitObjects[0]?.time ?? 0, this.preempt, map.breaks), t), this.skin,
-      this.videoHud.boardView.visible && (this.danserBoard.view.visible || g.leaderboard || !!this.online?.rivals.length));
+      this.videoHud.boardView.visible && (this.danserBoard.view.visible || g.leaderboard));
     this.extraHud.update({
       t,
       counts: this.stats ? statsAt(this.stats, t) : null,

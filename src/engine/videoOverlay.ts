@@ -322,25 +322,26 @@ class Graph extends Container {
 /** Un carril por dedo: cada toque es un recuadro tan largo como su duración, que se aleja hacia la izquierda. */
 class Presses extends Container {
   private readonly g = new Graphics();
-  private readonly counts = [label(13, 0xffffff, '700', 0.5), label(13, 0xffffff, '700', 0.5)];
-  private readonly keys = [label(11, 0xbbbbbb, '500', 0.5), label(11, 0xbbbbbb, '500', 0.5)];
-  private readonly bpms = [label(16, 0xffffff, '700', 1), label(16, 0xffffff, '700', 1)];
+  private readonly counts = Array.from({ length: 4 }, () => label(13, 0xffffff, '700', 0.5));
+  private readonly keys = Array.from({ length: 4 }, () => label(11, 0xbbbbbb, '500', 0.5));
+  private readonly bpms = Array.from({ length: 4 }, () => label(16, 0xffffff, '700', 1));
   constructor() { super(); this.addChild(this.g, ...this.counts, ...this.keys, ...this.bpms); }
   update(t: number, s: OverlayState): void {
     const g = this.g.clear();
     const fingers = s.show.keys ? s.fingers : null;
-    for (const id of [0, 1]) {
+    // Como en las teclas clásicas: dos carriles siempre; el 3.º y 4.º solo si ese dedo ya ha tocado.
+    for (const id of [0, 1, 2, 3]) {
       const texts = [this.counts[id]!, this.keys[id]!, this.bpms[id]!];
-      for (const x of texts) x.visible = !!fingers;
-      if (!fingers) continue;
+      const visible = !!fingers && (id < 2 || fingers.pressCount(id, t) > 0);
+      for (const x of texts) x.visible = visible;
+      if (!visible) continue;
       const y = 262 + id * 33, h = 26, right = 1239, width = 184;
       const step = 4 * s.rate, slots = 230; // 4 ms reales por muestra
-      const starts: number[] = [];
       let from = -1;
       for (let i = 0; i <= slots; i++) {
         const time = t - (slots - 1 - i) * step;
         const down = i < slots && fingers.fingerAt(id, time) !== null;
-        if (down && from < 0) { from = i; starts.push(time); }
+        if (down && from < 0) from = i;
         else if (!down && from >= 0) {
           const x = right - width + (from / slots) * width;
           const w = Math.max(2.5, ((i - from) / slots) * width);
@@ -350,9 +351,8 @@ class Presses extends Container {
       }
       const held = fingers.fingerAt(id, t) !== null;
       g.rect(1242, y, 5, h).fill({ color: held ? 0xf4c8ca : PINK, alpha: held ? 1 : 0.8 });
-      // BPM del dedo: un toque equivale a medio tiempo (dos dedos alternando en 1/4).
-      const gap = starts.length > 1 ? (starts[starts.length - 1]! - starts[starts.length - 2]!) / s.rate : 0;
-      put(texts[2]!, gap > 0 ? `${Math.round(30000 / gap)}bpm` : '', 1228, y + h / 2);
+      const bpm = fingers.tapBpm(id, t, s.rate);
+      put(texts[2]!, bpm > 0 ? `${bpm}bpm` : '', 1228, y + h / 2);
       put(texts[0]!, String(fingers.pressCount(id, t)), 1263, y + 8);
       put(texts[1]!, `k${id + 1}`, 1263, y + 20);
     }

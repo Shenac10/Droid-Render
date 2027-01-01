@@ -19,7 +19,9 @@ export interface PlayerProfile { uid: number; globalRank?: number; countryRank?:
 export interface TopPlay { title: string; mods: string; pp: number | null; grade: string }
 export interface OnlineBoard { playerName: string; playerAvatar?: string; playerUid?: number; profile?: PlayerProfile; rivals: BoardRow[];
   /** La misma tabla pedida por puntuación (la principal viene por pp). */
-  scoreRivals?: BoardRow[] }
+  scoreRivals?: BoardRow[];
+  /** Nombre en el servidor cuando esta jugada figura con otro (cambio de nombre). */
+  serverName?: string }
 export type OnlineResult = { board: OnlineBoard; note: string } | { board: null; note: string };
 
 const SOURCES = [
@@ -63,17 +65,21 @@ function parseRow(p: Record<string, unknown> | null): BoardRow[] {
  * Filas del mapa sin las del propio jugador (su fila la dibuja el replay, en vivo).
  * No hace falta que el replay figure en el marcador.
  */
-export function matchBoard(data: unknown, playerName: string): OnlineBoard | null {
+export function matchBoard(data: unknown, playerName: string, playScore = 0): OnlineBoard | null {
   // osudroid-hub devuelve una lista {username, score}; la API del juego, {Top50Plays: [{Username, MapTotalScore}]}.
   const plays = Array.isArray(data) ? data : (data as { Top50Plays?: unknown } | null)?.Top50Plays;
   if (!Array.isArray(plays)) return null;
   const rows = plays.flatMap(parseRow);
   if (!rows.length) return null;
   const name = playerName.trim().toLowerCase();
-  const isMe = (r: BoardRow): boolean => r.name.trim().toLowerCase() === name;
-  const me = rows.find(isMe);
+  const named = (r: BoardRow): boolean => r.name.trim().toLowerCase() === name;
+  // Tras un cambio de nombre, la jugada se reconoce por su puntuación exacta.
+  const same = playScore > 0 ? rows.find((r) => r.score === playScore && !named(r)) : undefined;
+  const isMe = (r: BoardRow): boolean => named(r) || (!!same && r.name === same.name);
+  const me = same ?? rows.find(named);
   return {
-    playerName,
+    playerName: same?.name ?? playerName,
+    ...(same ? { serverName: same.name } : {}),
     ...(me?.avatar ? { playerAvatar: me.avatar } : {}),
     ...(me?.uid ? { playerUid: me.uid } : {}),
     rivals: rows.filter((r) => !isMe(r)),
@@ -161,14 +167,16 @@ export async function fillAvatars(rows: BoardRow[], hash: string, fetcher: typeo
   await Promise.all(Array.from({ length: 3 }, worker));
 }
 
-async function loadRows(replay: Pick<OdrReplay, 'beatmapMD5' | 'playerName'>, fetcher: typeof fetch): Promise<OnlineResult> {
+type PlayInfo = Pick<OdrReplay, 'beatmapMD5' | 'playerName'> & { stats?: Pick<OdrReplay['stats'], 'score'> };
+
+async function loadRows(replay: PlayInfo, fetcher: typeof fetch): Promise<OnlineResult> {
   let failure = '';
   let answered = false;
   for (const url of SOURCES) {
     try {
       const res = await fetcher(url(encodeURIComponent(replay.beatmapMD5)), { signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const board = matchBoard(await res.json(), replay.playerName);
+      const board = matchBoard(await res.json(), replay.playerName, replay.stats?.score);
       answered = true;
       if (board) return { board, note: `marcador del mapa: ${board.rivals.length} rivales` };
     } catch (e) {
@@ -178,11 +186,19 @@ async function loadRows(replay: Pick<OdrReplay, 'beatmapMD5' | 'playerName'>, fe
   return { board: null, note: answered ? 'marcador del mapa: sin puntuaciones' : `marcador del mapa no disponible (${failure})` };
 }
 
-export async function loadOnlineBoard(replay: Pick<OdrReplay, 'beatmapMD5' | 'playerName'>, fetcher: typeof fetch = fetch): Promise<OnlineResult> {
-  const [result, profile] = await Promise.all([loadRows(replay, fetcher), loadProfile(replay.playerName, fetcher)]);
+export async function loadOnlineBoard(replay: PlayInfo, fetcher: typeof fetch = fetch): Promise<OnlineResult> {
+  const [result, ownProfile] = await Promise.all([loadRows(replay, fetcher), loadProfile(replay.playerName, fetcher)]);
   if (result.board) {
     const byScore = await getJson(`https://new.osudroid.moe/api2/game/leaderboard/?hash=${encodeURIComponent(replay.beatmapMD5)}&type=score`, fetcher);
-    const scoreRivals = matchBoard(byScore, replay.playerName)?.rivals;
+    const scored = matchBoard(byScore, replay.playerName, replay.stats?.score);
+    // El cambio de nombre puede verse solo en una de las dos tablas: se quita de ambas.
+    const alias = result.board.serverName ?? scored?.serverName;
+    const others = (r: BoardRow): boolean => r.name !== alias;
+    if (alias) {
+      result.board.serverName = result.board.playerName = alias;
+      result.board.rivals = result.board.rivals.filter(others);
+    }
+    const scoreRivals = scored?.rivals.filter(others);
     if (scoreRivals?.length) result.board.scoreRivals = scoreRivals;
     await fillAvatars(result.board.rivals, replay.beatmapMD5, fetcher);
     const known = new Map(result.board.rivals.map((r) => [r.name, r]));
@@ -192,6 +208,10 @@ export async function loadOnlineBoard(replay: Pick<OdrReplay, 'beatmapMD5' | 'pl
     }
     await fillAvatars(scoreRivals ?? [], replay.beatmapMD5, fetcher);
   }
+  // Con cambio de nombre, el perfil es el del nombre actual (el antiguo puede no existir o ser de otro).
+  const alias = result.board?.serverName;
+  const profile = alias ? await loadProfile(alias, fetcher) : ownProfile;
+  if (result.board && alias) result.note = `marcador del mapa: ${result.board.rivals.length} rivales`;
   if (!profile) return { ...result, note: `${result.note} · ranking del jugador no disponible` };
   const board: OnlineBoard = result.board ?? { playerName: replay.playerName, rivals: [] };
   board.profile = profile;

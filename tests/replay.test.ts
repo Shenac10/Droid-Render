@@ -1,3 +1,4 @@
+import { FingerTrack } from '../src/replay/types';
 import { describe, expect, it } from 'vitest';
 import { parseBeatmap } from '../src/beatmap/parser';
 import { demoBeatmapText } from '../src/demo';
@@ -55,5 +56,16 @@ describe('autoplay', () => {
       const c = track.cursorAt(mid);
       expect(Math.hypot(c.x - expected.x, c.y - expected.y)).toBeLessThan(3);
     }
+  });
+});
+
+describe('BPM por dedo', () => {
+  const downs = (times: number[]) => new FingerTrack([times.map((time) => ({ time, type: 'down' as const, x: 0, y: 0 }))]);
+  it('usa la mediana de los intervalos y aplica la velocidad', () => {
+    expect(downs([0, 150, 300, 452, 600]).tapBpm(0, 600, 1)).toBe(200);
+    expect(downs([0, 225, 450]).tapBpm(0, 450, 1.5)).toBe(200);
+  });
+  it('queda vacío tras una pausa', () => {
+    expect(downs([0, 150]).tapBpm(0, 3000, 1)).toBe(0);
   });
 });

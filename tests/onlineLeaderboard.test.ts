@@ -34,3 +34,11 @@ describe('fotos del marcador', () => {
     expect(rows.map((r) => r.uid)).toEqual([7, 9]);
   });
 });
+
+describe('cambio de nombre', () => {
+  it('no repite la propia jugada como rival', () => {
+    const board = matchBoard([{ username: 'Nuevo', score: 89622720 }, { username: 'Otro', score: 5 }], 'Viejo', 89622720)!;
+    expect(board.playerName).toBe('Nuevo');
+    expect(board.rivals.map((r) => r.name)).toEqual(['Otro']);
+  });
+});
