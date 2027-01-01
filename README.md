@@ -35,7 +35,7 @@ La exportación se hace en tu equipo, así que la velocidad depende de él y del
 
 Requiere Android 10 o superior. Los videos se guardan en `Descargas/DroidRender`.
 
-Si tienes la 0.60.0 u otra anterior, desinstálala antes: la 0.61.0 está firmada con otra clave.
+Si tienes la versión 0.57.0 u otra anterior, desinstálala antes: está firmada con otra clave.
 
 ## Google Colab
 
