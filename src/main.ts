@@ -1,4 +1,5 @@
 import { watchLanguage } from './i18n';
+import { defaultSkinBytes } from './defaultSkin';
 import { checkForUpdate } from './updateCheck';
 import { loadOnlineBoard } from './replay/onlineLeaderboard';
 import { Texture } from 'pixi.js';
@@ -268,6 +269,16 @@ async function main(): Promise<void> {
   const t0 = new URLSearchParams(location.search).get('t');
   if (t0 !== null && Number.isFinite(Number(t0))) clock.seek(Number(t0));
 
+  // Sin skin elegida se usa la predeterminada de osu!droid.
+  void defaultSkinBytes().then(async (bytes) => {
+    if (!bytes) return;
+    const loaded = await DroidSkin.load(bytes);
+    await loaded.preloadSounds(bytes);
+    if (skin) return; // el usuario cargó la suya mientras tanto
+    if (map) await preloadCustomSamples(loaded, map, bundle);
+    skin = loaded; skinBytes = bytes; renderer.setSkin(skin);
+  });
+
   skinInput.addEventListener('change', async () => {
     const file = skinInput.files?.[0]; if (!file) return;
     try {
@@ -393,6 +404,10 @@ async function main(): Promise<void> {
       // resume or dropped frame must not leave a slider loop silent or stuck.
       const activeLoops = new Set<number>();
       for (const event of soundSchedule) {
+        if (event.kind === 'spinnerStart' && event.object.kind === 'spinner' && t >= event.object.time && t < event.object.endTime) {
+          activeLoops.add(event.objectIndex);
+          void skin.ensureSliderLoop(event.objectIndex, 1, 0, 0, 1, 'spinnerspin');
+        }
         if (event.kind !== 'head' || event.object.kind !== 'slider') continue;
         const slider = event.object;
         if (t < slider.time || t >= slider.endTime) continue;

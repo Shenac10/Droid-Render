@@ -786,3 +786,9 @@ Pruebas: typecheck, pruebas, build y video en Chrome headless con datos sintéti
 - Hecho: la app de Android consulta la última Release al abrir y muestra un pop-up si es más nueva (`src/updateCheck.ts`). Requiere publicar la Release con tag `vX.Y.Z` y el APK adjunto.
 - Hecho: combobreak propio sintetizado cuando ni la skin ni el mapa traen uno (vista previa y video); suena al perder un combo de más de 30, como osu!droid.
 - Sin probar en un teléfono.
+
+## Skin predeterminada y spinner estilo osu! — v0.63.0
+
+- Hecho: sin skin se usa la de osu!droid (`public/default-skin.osk`: `assets/gfx` y `assets/sfx` de osudroid/osu-droid, con su licencia Apache-2.0).
+- Hecho: spinner antiguo y nuevo como `LegacyOldStyleSpinner` / `LegacyNewStyleSpinner` de ppy/osu; el giro cuenta el ángulo real (máx. 477 RPM), la barra sigue el veredicto del replay, bonus de 1000 por vuelta extra y `spinnerspin` en bucle.
+- Pruebas: 276 tests; ambos estilos vistos en Chromium con autoplay. Sin probar con un replay real ni en teléfono.

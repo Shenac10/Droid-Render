@@ -15,7 +15,7 @@ import { ExtraHud } from './extraHud';
 import { Application, Container, Graphics, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
 import type { Beatmap, Circle, HitObject, Slider, Spinner } from '../beatmap/types';
 import { fieldZoom } from './fieldZoom';
-import { neededRotations, sampleSteps, spinnerProgress, spinnerTurns, SPINNER_STEP_MS } from './spinnerProgress';
+import { neededRotations, sampleSteps, spinnerAngle, spinnerBonusTimes, spinnerProgress, spinnerTurns, SPINNER_STEP_MS } from './spinnerProgress';
 import type { CursorTrack, FingerTrack } from '../replay/types';
 import { judgementNames, recentEvents, stateAt, type JudgmentEvent } from '../replay/judgments';
 import { flashlightPath, flashlightScale } from './flashlight';
@@ -69,8 +69,6 @@ const MISS_FADE_MS = 100;
 type Judge = { time: number; hit: boolean; missFadeFrom?: number };
 const SLIDER_FADE_OUT_MS = 220;
 const OBJECT_LINGER_MS = 600; // un golpe tardío + 240 ms de salida
-/** `spinner-clear`: aparece en 250 ms al completar, como en osu!droid. */
-const SPINNER_CLEAR_MS = 250;
 const SNAKE_STEP_PX = 2;
 
 interface View {
@@ -834,230 +832,202 @@ class SliderView implements View {
   }
 }
 
+/** `LegacySpinner.SPRITE_SCALE`: los sprites del spinner están pensados para una pantalla de 640×480. */
+const SPIN_SCALE = 0.625;
+const outQuad = (k: number): number => 1 - (1 - k) ** 2;
+
+/** Spinner como en osu! (PC) con skin: estilo antiguo (fondo, disco y medidor) o nuevo (capas). */
 class SpinnerView implements View {
   readonly container = new Container();
   gameplay: GameplayConfig = gameplayConfig();
   hidden = false;
   private turns: number[] | null = null;
+  private progressSteps: number[] = [];
+  private bonusTimes: number[] = [];
+  private clearAt = Infinity;
   private readonly effectLayer = new Container();
-  private readonly rotatingLayers: { sprite: Sprite; speed: readonly [number, number]; role: 'glow' | 'middle' | 'rotating' }[] = [];
-  private readonly ring: Graphics | Sprite;
+  private readonly discs = new Container();
+  private readonly layers = new Map<string, Sprite>();
+  private readonly circle: Sprite | null;
   private readonly approach: Graphics | Sprite;
-  private readonly background: Sprite | null;
   private readonly metre: Sprite | null;
+  private readonly metreMask = new Graphics();
   private readonly clear: Sprite | null;
   private readonly spin: Sprite | null;
-  private readonly rpmLabel: Sprite | null;
-  private readonly rpmValue: Text;
-  private readonly approachBaseScale: number;
+  private readonly rpm = new Container();
+  private readonly rpmValue = new Text({ text: '0', style: { fill: 0xffffff, fontSize: 24, fontWeight: '700', fontFamily: 'sans-serif' } });
+  private readonly bonus = new Text({ text: '', style: { fill: 0xffffff, fontSize: 34, fontWeight: '800', fontFamily: 'sans-serif' } });
   private readonly modern: boolean;
-  private readonly metreMask = new Graphics();
-  private progressSteps: number[] | null = null;
-  private core: Graphics | null = null;
 
   constructor(
     private readonly o: Spinner,
     private readonly preempt: number,
     private readonly skin: DroidSkin | null = null,
     private readonly cursorAngleAt: (t: number) => number | null = () => null,
-    private readonly fulfilled = false,
+    private readonly complete: boolean | undefined = undefined,
     private readonly od = 5,
     style = -1,
-    zoom = 1,
     private readonly fadeInTime = 400,
   ) {
     this.container.position.set(256, 192);
     this.container.addChild(this.effectLayer);
-    const bgTexture = skin?.texture('spinnerbackground');
-    this.background = bgTexture ? new Sprite(bgTexture) : null;
-    if (this.background && bgTexture) {
-      this.background.anchor.set(0.5);
-      // spinner-background is screen artwork (often 16:9), not a 512x384
-      // playfield sprite. Scale in field coordinates so it covers the full stage.
-      const fit = Math.max(VIEW_W / Math.max(1, bgTexture.width), VIEW_H / Math.max(1, bgTexture.height)) / (FIELD_SCALE * zoom);
-      this.background.scale.set(fit);
-      if (skin?.config.spinnerBackgroundColor !== null && skin?.config.spinnerBackgroundColor !== undefined) this.background.tint = skin.config.spinnerBackgroundColor;
-    }
-    const metreTexture = skin?.texture('spinnermetre');
-    this.metre = metreTexture ? new Sprite(metreTexture) : null;
-    if (this.metre) {
-      this.metre.anchor.set(0.5);
-      // spinner-metre shares the full-screen coordinate space of the legacy
-      // background artwork and must stay aligned with it.
-      const fit = Math.max(VIEW_W / Math.max(1, metreTexture!.width), VIEW_H / Math.max(1, metreTexture!.height)) / (FIELD_SCALE * zoom);
-      this.metre.scale.set(fit);
-    }
+    const sprite = (name: string, y = 0, scale = SPIN_SCALE): Sprite | null => {
+      const texture = skin?.texture(name);
+      if (!texture) return null;
+      const s = new Sprite(texture);
+      s.anchor.set(0.5);
+      s.position.set(0, y);
+      s.scale.set(scale);
+      return s;
+    };
+    const hasOld = ['spinnerbackground', 'spinnercircle', 'spinnermetre'].some((n) => !!skin?.texture(n));
+    const hasNew = ['spinnerglow', 'spinnerbottom', 'spinnertop', 'spinnermiddle2', 'spinnermiddle'].some((n) => !!skin?.texture(n));
+    this.modern = hasNew && (style === 1 || !hasOld);
 
-    const ringTexture = skin?.texture('spinnercircle');
-    this.ring = ringTexture ? new Sprite(ringTexture) : new Graphics();
-    if (this.ring instanceof Graphics) {
-      this.ring.circle(0, 0, 166.5).stroke({ width: 6, color: 0xffffff, alpha: 0.5 });
-      for (let i = 0; i < 6; i++) {
-        const a = (i * Math.PI) / 3;
-        this.ring.moveTo(Math.cos(a) * 110, Math.sin(a) * 110).lineTo(Math.cos(a) * 158, Math.sin(a) * 158);
+    this.circle = this.modern ? null : sprite('spinnercircle');
+    this.metre = null;
+    if (this.modern) {
+      for (const name of ['spinnerglow', 'spinnerbottom', 'spinnertop', 'spinnermiddle2', 'spinnermiddle']) {
+        const layer = sprite(name, 0, 1);
+        if (!layer) continue;
+        this.layers.set(name, layer);
+        this.discs.addChild(layer);
       }
-      this.ring.stroke({ width: 10, color: 0xffffff, alpha: 0.8, cap: 'round' });
+      const glow = this.layers.get('spinnerglow');
+      if (glow) glow.blendMode = 'add';
+      this.effectLayer.addChild(this.discs);
+    } else {
+      // Fondo y medidor comparten escala: 1024 px de ancho en stable; las skins de droid los traen más pequeños.
+      const fit = (texture: Texture): number => (texture.width >= 1000 ? SPIN_SCALE : 640 / Math.max(1, texture.width));
+      const bgTexture = skin?.texture('spinnerbackground');
+      if (bgTexture) {
+        const background = sprite('spinnerbackground', 0, fit(bgTexture))!;
+        background.tint = skin?.config.spinnerBackgroundColor ?? 0x646464;
+        this.effectLayer.addChild(background);
+      }
+      if (this.circle) this.effectLayer.addChild(this.circle);
+      const metreTexture = skin?.texture('spinnermetre');
+      if (metreTexture) {
+        const metre = new Sprite(metreTexture);
+        metre.position.set(-320, -219);
+        metre.scale.set(fit(metreTexture));
+        metre.mask = this.metreMask;
+        this.metre = metre;
+        this.effectLayer.addChild(metre, this.metreMask);
+      }
     }
-    else { this.ring.anchor.set(0.5); this.ring.scale.set(1); }
 
     const approachTexture = skin?.texture('spinnerapproachcircle');
-    this.approach = approachTexture ? new Sprite(approachTexture) : new Graphics();
-    if (this.approach instanceof Graphics) this.approach.circle(0, 0, 192).stroke({ width: 4, color: skin?.config.spinnerApproachCircleColor ?? 0xffffff, alpha: 0.9 });
-    else { this.approach.anchor.set(0.5); this.approach.scale.set(1); this.approach.tint = skin?.config.spinnerApproachCircleColor ?? 0xffffff; }
-    this.approachBaseScale = this.approach instanceof Sprite ? this.approach.scale.x : 1;
-    this.ring.position.set(0, 6.5);
-    this.approach.position.set(0, 6.5);
-
-    const dot = new Graphics();
-    dot.circle(0, 0, 5).fill({ color: 0xffffff, alpha: 0.8 });
-    const clearTexture = skin?.texture('spinnerclear') ?? (skin?.config.version === '1.0' ? skin?.texture('spinnerosu') : undefined);
-    const spinTexture = skin?.texture('spinnerspin');
-    this.spin = spinTexture ? new Sprite(spinTexture) : null;
-    if (this.spin) { this.spin.anchor.set(0.5); this.spin.scale.set(1); this.spin.position.set(0, 92.5); this.spin.visible = false; }
-    this.clear = clearTexture ? new Sprite(clearTexture) : null;
-    if (this.clear) { this.clear.anchor.set(0.5); this.clear.scale.set(1); this.clear.position.set(0, -83.5); this.clear.visible = false; }
-    const rpmTexture = skin?.texture('spinnerrpm');
-    this.rpmLabel = rpmTexture ? new Sprite(rpmTexture) : null;
-    if (this.rpmLabel) { this.rpmLabel.anchor.set(0.5); this.rpmLabel.position.set(0, -176); }
-    this.rpmValue = new Text({ text: '0', style: { fill: 0xffffff, fontSize: 20, fontWeight: '700', fontFamily: 'sans-serif' } });
-    this.rpmValue.anchor.set(0.5);
-    this.rpmValue.position.set(0, -148);
-
-    // A skin with spinner-background uses the legacy spinner. Otherwise use
-    // the modern layers in the same back-to-front order as osu!'s skin system.
-    const hasOldAssets = !!this.background || !!skin?.texture('spinnercircle') || !!this.metre;
-    const hasModernAssets = ['spinnerglow', 'spinnerbottom', 'spinnertop', 'spinnermiddle2', 'spinnermiddle']
-      .some((name) => !!skin?.texture(name));
-    // Con un estilo elegido se respeta, salvo que la skin no tenga sus texturas.
-    this.modern = hasModernAssets && (style === 1 || !hasOldAssets);
-    // El fondo pertenece al spinner clásico.
-    if (this.background && !this.modern) this.effectLayer.addChild(this.background);
-    if (this.modern) {
-      const layers: { name: string; speed: readonly [number, number]; role: 'glow' | 'middle' | 'rotating' }[] = [
-        { name: 'spinnerglow', speed: [0, 0], role: 'glow' },
-        { name: 'spinnerbottom', speed: [1 / 3, 0.5], role: 'rotating' },
-        { name: 'spinnertop', speed: [0.5, 1], role: 'rotating' },
-        { name: 'spinnermiddle', speed: [0, 0], role: 'middle' },
-        { name: 'spinnermiddle2', speed: [1, 0], role: 'rotating' },
-      ];
-      for (const layer of layers) {
-        const texture = skin?.texture(layer.name);
-        if (!texture) continue;
-        const sprite = new Sprite(texture);
-        sprite.anchor.set(0.5);
-        sprite.scale.set(0.5);
-        sprite.position.set(0, 6.5);
-        this.rotatingLayers.push({ sprite, speed: layer.speed, role: layer.role });
-        this.effectLayer.addChild(sprite);
-      }
-    } else {
-      if (this.metre) {
-        this.metre.mask = this.metreMask;
-        this.effectLayer.addChild(this.metre, this.metreMask);
-      }
-      if (this.ring instanceof Graphics) {
-        this.core = new Graphics().circle(0, 0, 100).fill({ color: 0x66ccff, alpha: 0.35 });
-        this.core.position.set(0, 6.5);
-        this.effectLayer.addChild(this.core);
-      }
-      this.effectLayer.addChild(this.ring);
-    }
+    this.approach = approachTexture ? new Sprite(approachTexture) : new Graphics().circle(0, 0, 192).stroke({ width: 4, color: 0xffffff, alpha: 0.9 });
+    if (this.approach instanceof Sprite) this.approach.anchor.set(0.5);
+    this.approach.tint = skin?.config.spinnerApproachCircleColor ?? 0xffffff;
     this.effectLayer.addChild(this.approach);
-    if (this.spin) this.container.addChild(this.spin);
-    if (this.clear) this.container.addChild(this.clear);
-    if (this.rpmLabel) this.container.addChild(this.rpmLabel);
-    this.container.addChild(this.rpmValue);
-    this.effectLayer.addChild(dot);
+
+    this.spin = sprite('spinnerspin', 116);
+    this.clear = sprite('spinnerclear', -104) ?? (skin?.config.version === '1.0' ? sprite('spinnerosu', -104) : null);
+    const rpmBack = skin?.texture('spinnerrpm');
+    if (rpmBack) {
+      const back = new Sprite(rpmBack);
+      back.position.set(-87, 197);
+      back.scale.set(SPIN_SCALE);
+      this.rpm.addChild(back);
+    }
+    this.rpmValue.anchor.set(1, 0);
+    this.rpmValue.position.set(80, 199);
+    this.rpm.addChild(this.rpmValue);
+    this.bonus.anchor.set(0.5);
+    this.bonus.position.set(0, 80);
+    for (const child of [this.spin, this.clear, this.rpm, this.bonus]) if (child) this.container.addChild(child);
   }
 
   update(t: number): void {
     const o = this.o;
-    const danser = this.gameplay.animationStyle === 'danser';
-    if (this.ring instanceof Sprite) this.ring.texture = this.skin?.textureAt('spinnercircle', t - o.time) ?? this.ring.texture;
-    if (this.approach instanceof Sprite) this.approach.texture = this.skin?.textureAt('spinnerapproachcircle', t - (o.time - this.preempt)) ?? this.approach.texture;
-
-    this.progressSteps ??= spinnerProgress(o.time, o.endTime, neededRotations(this.od, o.endTime - o.time), this.cursorAngleAt);
-    this.turns ??= spinnerTurns(o.time, o.endTime, this.cursorAngleAt);
+    const duration = Math.max(1, o.endTime - o.time);
+    if (!this.turns) {
+      const needed = neededRotations(this.od, o.endTime - o.time);
+      this.turns = spinnerTurns(o.time, o.endTime, this.cursorAngleAt);
+      this.progressSteps = spinnerProgress(o.time, o.endTime, needed, this.cursorAngleAt, this.complete);
+      this.bonusTimes = spinnerBonusTimes(o.time, this.progressSteps, needed);
+      const done = this.progressSteps.findIndex((p) => p >= 0.999999);
+      if (done >= 0) this.clearAt = o.time + done * SPINNER_STEP_MS;
+    }
     const completion = sampleSteps(this.progressSteps, t - o.time);
     const filled = Math.min(1, completion);
-    const spun = sampleSteps(this.turns, t - o.time);
+    const rotation = sampleSteps(this.turns, t - o.time);
+    const progress = clamp01((t - o.time) / duration);
 
-    // Entrada y salida de cada cliente: danser usa TimeFadeIn y HitFadeOut; osu!droid, 0,25·preempt (moderno: preempt).
-    const fadeLength = Math.max(1, danser ? this.fadeInTime : this.modern ? this.preempt : this.preempt * 0.25);
-    this.container.alpha = clamp01((t - (o.time - fadeLength)) / fadeLength);
-    this.container.alpha *= 1 - clamp01((t - o.endTime) / (danser ? HIT_FADE_MS : 200));
+    const fadeIn = Math.max(1, this.fadeInTime);
+    this.container.alpha = clamp01((t - (o.time - fadeIn)) / fadeIn) * (1 - clamp01((t - o.endTime) / HIT_FADE_MS));
+
+    // Aro: de 1,86 a 0,1 durante el spinner.
+    if (this.approach instanceof Sprite) this.approach.texture = this.skin?.textureAt('spinnerapproachcircle', t - (o.time - this.preempt)) ?? this.approach.texture;
+    this.approach.visible = !this.hidden;
+    this.approach.scale.set((this.approach instanceof Sprite ? SPIN_SCALE : 1) * (1.86 - 1.76 * progress));
+
+    if (this.circle) {
+      this.circle.texture = this.skin?.textureAt('spinnercircle', t - o.time) ?? this.circle.texture;
+      this.circle.rotation = rotation;
+    }
+    if (this.modern) {
+      this.discs.scale.set(SPIN_SCALE * (0.8 + 0.2 * outQuad(filled)));
+      const top = rotation * (this.layers.has('spinnermiddle2') ? 0.5 : 1);
+      const turn = (name: string, angle: number): void => { const l = this.layers.get(name); if (l) l.rotation = angle; };
+      turn('spinnertop', top);
+      turn('spinnerbottom', top / 3);
+      turn('spinnermiddle2', rotation);
+      const middle = this.layers.get('spinnermiddle');
+      if (middle) {
+        const channel = Math.round(255 * (1 - progress));
+        middle.tint = (255 << 16) | (channel << 8) | channel;
+      }
+      const glow = this.layers.get('spinnerglow');
+      if (glow) {
+        const lastBonus = this.bonusTimes.filter((b) => b <= t).at(-1);
+        glow.tint = lastBonus !== undefined && t - lastBonus < 200 ? 0xffffff : 0x0397ff;
+        glow.alpha = filled;
+      }
+    }
+
+    if (this.metre) {
+      // Diez barras; la siguiente parpadea según lo que le falta.
+      const percent = Math.min(99, filled * 100);
+      const noise = (Math.floor(t / SPINNER_STEP_MS) * 0.618034) % 1;
+      const bars = Math.floor(percent / 10) + (filled > 0 && ((noise + 1) % 1) < (percent % 10) / 10 ? 1 : 0);
+      const height = (bars / 10) * 432.5;
+      this.metreMask.clear();
+      if (height > 0) this.metreMask.rect(-320, -219 + 432.5 - height, 640, height).fill(0xffffff);
+      this.metre.visible = height > 0;
+    }
 
     if (this.spin) {
-      const quarter = this.preempt * 0.25;
-      this.spin.alpha = danser
-        ? 1 - clamp01((t - o.time) / 300)
-        : clamp01((t - (o.time - quarter)) / quarter) * (1 - clamp01((t - (o.time + this.preempt / 2)) / quarter));
+      const out = Math.min(400, duration);
+      this.spin.alpha = clamp01((t - (o.time - fadeIn / 2)) / (fadeIn / 2))
+        * (1 - clamp01((t - (o.endTime - out)) / out))
+        * (1 - clamp01((t - (this.bonusTimes[0] ?? Infinity)) / 300));
       this.spin.visible = this.spin.alpha > 0;
     }
 
-    // Aro de aproximación: danser 1,9 → 0,1; osu!droid 2 → 0 con alfa 0,75 → 1. No existe con HD.
-    const progress = clamp01((t - o.time) / Math.max(1, o.endTime - o.time));
-    this.approach.visible = !this.hidden;
-    this.approach.alpha = danser ? 1 : 0.75 + 0.25 * progress;
-    this.approach.scale.set(this.approachBaseScale * (danser ? 1.9 - 1.8 * progress : 2 * (1 - progress)) * (this.approach instanceof Sprite ? 0.5 : 0.52));
+    // RPM: el panel sube desde abajo al aparecer; la cifra usa una ventana de 250 ms.
+    this.rpm.position.y = 50 * (1 - outQuad(clamp01((t - (o.time - fadeIn)) / fadeIn)));
+    const rpm = Math.abs(rotation - sampleSteps(this.turns, t - o.time - 250)) * 60000 / (250 * Math.PI * 2);
+    this.rpmValue.text = `${Math.floor(t <= o.endTime ? rpm : 0)}`;
 
-    // danser gira lo acumulado (no salta al levantar el dedo); osu!droid apunta al dedo y conserva el último ángulo.
-    let angle = spun;
-    if (!danser) {
-      let at = Math.min(t, o.endTime);
-      let cursor = this.cursorAngleAt(at);
-      while (cursor === null && at > o.time) cursor = this.cursorAngleAt((at = Math.max(o.time, at - 50)));
-      angle = t < o.time ? 0 : cursor ?? 0;
+    const count = this.bonusTimes.filter((b) => b <= t).length;
+    this.bonus.visible = count > 0;
+    if (count > 0) {
+      const age = clamp01((t - this.bonusTimes[count - 1]!) / 800);
+      this.bonus.text = `${count * 1000}`;
+      this.bonus.alpha = 1 - outQuad(age);
+      this.bonus.scale.set(2 - 0.72 * outQuad(age));
     }
-    if (this.ring instanceof Sprite || this.ring instanceof Graphics) this.ring.rotation = angle;
-
-    const scale = danser ? 0.8 + 0.2 * filled : 0.9 + 0.1 * filled;
-    for (const layer of this.rotatingLayers) {
-      layer.sprite.scale.set(0.5 * scale);
-      layer.sprite.rotation = angle * (layer.speed[danser ? 0 : 1]);
-      if (layer.role === 'middle') {
-        // danser enrojece con el tiempo; osu!droid, con el progreso.
-        const channel = Math.round(255 * (1 - (danser ? progress : filled)));
-        layer.sprite.tint = (255 << 16) | (channel << 8) | channel;
-      } else if (layer.role === 'glow') {
-        layer.sprite.blendMode = 'add';
-        layer.sprite.tint = danser ? 0x0297eb : 0x00ccff;
-        layer.sprite.alpha = (danser ? 1 : 0.8) * filled;
-      }
-    }
-    if (this.core) this.core.scale.set(0.2 + 0.8 * filled);
-    if (this.ring instanceof Graphics) this.ring.tint = filled >= 1 ? 0x8fe3ff : 0xffffff;
-
-    if (this.metre && !this.modern) {
-      // danser: diez barras con parpadeo en la siguiente; osu!droid: relleno continuo.
-      let level = filled;
-      if (danser) {
-        const tenths = Math.min(0.99, completion) * 10;
-        const noise = (Math.floor(t / SPINNER_STEP_MS) * 0.618034) % 1;
-        level = completion <= 0 ? 0 : (Math.floor(tenths) + (((noise + 1) % 1) < tenths % 1 ? 1 : 0)) / 10;
-      }
-      const w = this.metre.width, h = this.metre.height;
-      this.metreMask.clear();
-      if (level > 0) this.metreMask.rect(-w / 2, h / 2 - h * level, w, h * level).fill(0xffffff);
-      this.metre.visible = level > 0;
-    }
-
-    // RPM sobre una ventana de 250 ms, para que la cifra no tiemble.
-    const window = 250;
-    const rpm = Math.abs(spun - sampleSteps(this.turns, t - o.time - window)) * 60000 / (window * Math.PI * 2);
-    this.rpmValue.text = `${Math.round(t <= o.endTime ? rpm : 0)}`;
-    this.rpmValue.visible = t >= o.time;
-    if (this.rpmLabel) this.rpmLabel.visible = this.rpmValue.visible;
 
     if (this.clear) {
-      const done = this.progressSteps.findIndex((p) => p >= 1);
-      const clearAt = done >= 0 ? o.time + done * SPINNER_STEP_MS : o.endTime;
-      const showClear = this.fulfilled && t >= clearAt;
-      const k = clamp01((t - clearAt) / (danser ? Math.max(1, this.fadeInTime) : SPINNER_CLEAR_MS));
-      this.clear.visible = showClear;
-      this.clear.alpha = showClear ? (danser ? 1 - (1 - k) ** 2 : k) : 0;
-      // danser: 2 → 1 con OutBack; osu!droid: 1,5 → 1 lineal.
-      this.clear.scale.set(danser ? 2 - (1 + 2.70158 * (k - 1) ** 3 + 1.70158 * (k - 1) ** 2) : 1.5 - 0.5 * k);
+      const since = t - this.clearAt;
+      this.clear.visible = since >= 0;
+      if (this.clear.visible) {
+        this.clear.alpha = outQuad(clamp01(since / 400));
+        this.clear.scale.set(SPIN_SCALE * (since < 240 ? 2 - 1.2 * outQuad(since / 240) : 0.8 + 0.2 * clamp01((since - 240) / 160)));
+      }
     }
   }
 }
@@ -2095,14 +2065,6 @@ export class PlayfieldRenderer {
     this.views.clear();
   }
 
-  private spinnerCursorAngleAt(t: number): number | null {
-    const finger = this.fingers?.activeAt(t)[0];
-    if (finger) return Math.atan2(finger.y - 192, finger.x - 256);
-    const cursor = this.track?.cursorAt(t);
-    if (cursor?.down) return Math.atan2(cursor.y - 192, cursor.x - 256);
-    return null;
-  }
-
   /** GameScene: los colores de la skin solo sustituyen a los del mapa con ComboColor.forceOverride. */
   private objectColor(o: HitObject): number {
     const map = this.map!;
@@ -2239,7 +2201,7 @@ export class PlayfieldRenderer {
       return view;
     }
     const judgment = this.judgments?.find((event) => event.index === index && event.affectsAccuracy);
-    const view = new SpinnerView(o, this.preempt, this.skin, (t) => this.spinnerCursorAngleAt(t), !this.judgments || (!!judgment && judgment.grade !== 'miss'), this.map!.difficulty.od, this.gameplay.spinnerStyle, this.zoom, this.fadeIn);
+    const view = new SpinnerView(o, this.preempt, this.skin, (t) => spinnerAngle(t, this.fingers, this.track), this.judgments ? judgment?.grade === 'h300' : undefined, this.map!.difficulty.od, this.gameplay.spinnerStyle, this.fadeIn);
     view.gameplay = this.gameplay;
     view.hidden = this.fx?.hidden ?? false;
     return view;

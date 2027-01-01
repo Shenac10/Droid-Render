@@ -5,7 +5,7 @@ Convierte tus replays de osu!droid en video, con estilo danser, osu!droid o cpol
 [![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shenac10/Droid-Render/blob/main/colab/DroidRender_T4.ipynb)
 
 - **Web:** https://shenac10.github.io/Droid-Render/
-- **Android:** [DroidRender 0.62.0 (APK)](apk/DroidRender-0.62.0.apk) · [última Release](https://github.com/Shenac10/Droid-Render/releases/latest)
+- **Android:** [DroidRender 0.63.0 (APK)](apk/DroidRender-0.63.0.apk) · [última Release](https://github.com/Shenac10/Droid-Render/releases/latest)
 
 ## Qué puedes personalizar
 
@@ -26,7 +26,7 @@ Español o inglés. En la web y en Android se cambia en **Opciones → Idioma**;
 
 1. Carga el replay (`.edr` / `.odr`).
 2. Opcional: carga el mapa (`.osz` / `.osu`). Sin él se intenta descargar el `.osu` por el MD5 del replay; para música y fondo necesitas el `.osz`.
-3. Opcional: carga una skin (`.osk` / `.zip`).
+3. Opcional: carga una skin (`.osk` / `.zip`). Sin ella se usa la predeterminada de osu!droid.
 4. Ajusta las **Opciones** y toca **Exportar**.
 
 La exportación se hace en tu equipo, así que la velocidad depende de él y del navegador.
@@ -79,7 +79,7 @@ El APK se genera con `android/build.sh` después de compilar. El historial de ca
 
 ## Créditos
 
-- [osu!droid](https://github.com/osudroid/osu-droid)
+- [osu!droid](https://github.com/osudroid/osu-droid), incluida su skin predeterminada (Apache-2.0)
 - [danser](https://github.com/Wieku/danser-go), inspiración visual
 - [sengo_bot](https://github.com/jeiden83/sengo_bot), referencia
 

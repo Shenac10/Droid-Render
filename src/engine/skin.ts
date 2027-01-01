@@ -603,7 +603,7 @@ export class DroidSkin {
     src.connect(gain); gain.connect(this.context.destination); src.start();
   }
 
-  async startSliderLoop(id: number, rate = 1, sampleSet: SkinSampleSet = 0, sampleIndex = 0, volume = 1, sample: 'sliderslide' | 'sliderwhistle' = 'sliderslide'): Promise<void> {
+  async startSliderLoop(id: number, rate = 1, sampleSet: SkinSampleSet = 0, sampleIndex = 0, volume = 1, sample: 'sliderslide' | 'sliderwhistle' | 'spinnerspin' = 'sliderslide'): Promise<void> {
     this.unavailableSliderLoops.delete(id);
     const previous = this.sliderLoops.get(id);
     if (previous) { try { previous.stop(); } catch { /* already stopped */ } previous.disconnect(); this.sliderLoops.delete(id); }
@@ -627,7 +627,7 @@ export class DroidSkin {
   }
   isSliderLooping(id: number): boolean { return this.sliderLoops.has(id) || this.pendingSliderLoops.has(id) || this.unavailableSliderLoops.has(id); }
 
-  async ensureSliderLoop(id: number, rate = 1, sampleSet: SkinSampleSet = 0, sampleIndex = 0, volume = 1, sample: 'sliderslide' | 'sliderwhistle' = 'sliderslide'): Promise<void> {
+  async ensureSliderLoop(id: number, rate = 1, sampleSet: SkinSampleSet = 0, sampleIndex = 0, volume = 1, sample: 'sliderslide' | 'sliderwhistle' | 'spinnerspin' = 'sliderslide'): Promise<void> {
     if (this.isSliderLooping(id)) return;
     this.pendingSliderLoops.add(id);
     try { await this.startSliderLoop(id, rate, sampleSet, sampleIndex, volume, sample); }

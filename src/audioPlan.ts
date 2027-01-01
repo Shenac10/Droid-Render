@@ -43,7 +43,7 @@ export function sliderLoopSample(hitSound: number): 'sliderwhistle' | 'slidersli
 export function cuesForEvent(event: SoundScheduleEvent, layered: boolean): SoundCue[] {
   const obj = event.object;
   if (event.kind === 'storyboard') return [{ sample: { type: 'custom', filename: event.file! }, volume: event.volume ?? 1 }];
-  if (event.kind === 'spinnerStart') return [{ sample: { type: 'skinSound', name: 'spinnerspin' }, volume: 1 }];
+  if (event.kind === 'spinnerStart') return []; // spinnerspin es un bucle: lo manejan el reproductor y el mezclador
   if (event.kind === 'spinnerBonus') return [{ sample: { type: 'skinSound', name: 'spinnerbonus' }, volume: 1 }];
 
   if (event.kind === 'comboBreak') return [{ sample: { type: 'skinSound', name: 'combobreak' }, volume: 1 }];

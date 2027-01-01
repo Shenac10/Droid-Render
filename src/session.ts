@@ -3,6 +3,7 @@
  * elige la dificultad por MD5, aplica mods, reconstruye juicios y calcula qué hitsounds suenan y cuándo.
  * No toca el DOM ni el audio, de modo que es determinista y se puede probar en Node.
  */
+import { neededRotations, spinnerAngle, spinnerBonusTimes, spinnerProgress } from './engine/spinnerProgress';
 import { parseBeatmap } from './beatmap/parser';
 import { findFile, type OszContents } from './beatmap/osz';
 import type { Beatmap, HitObject } from './beatmap/types';
@@ -17,7 +18,7 @@ import { generateAutoplay } from './replay/autoplay';
 import { buildResults, type ResultsData } from './replay/results';
 import { danserTimeline, warningWindow, type Timeline } from './engine/danserTimeline';
 import type { GameplayConfig } from './engine/gameplayConfig';
-import { FingerTrack, type ReplayFrame } from './replay/types';
+import { CursorTrack, FingerTrack, type ReplayFrame } from './replay/types';
 import { md5 } from './util/md5';
 import { BeatmapDecoder, ModUtil } from '@rian8337/osu-base';
 import { buildStrain, type StrainGraph } from './replay/strain';
@@ -112,7 +113,7 @@ export function pickDifficulty(bundle: OszContents, replay: OdrReplay | null): {
 }
 
 /** Qué hitsounds suenan y cuándo, según lo que el replay confirma que se acertó (o todo, en autoplay). */
-export function buildSoundSchedule(map: Beatmap, judgments: JudgmentEvent[] | null): SoundScheduleEvent[] {
+export function buildSoundSchedule(map: Beatmap, judgments: JudgmentEvent[] | null, angleAt: (t: number) => number | null = () => null): SoundScheduleEvent[] {
   const objectJudgments = new Map<number, JudgmentEvent>(judgments?.filter((event) => event.affectsAccuracy).map((event) => [event.index, event]) ?? []);
   const nestedJudgments = new Map<number, JudgmentEvent[]>();
   for (const event of judgments ?? []) {
@@ -129,9 +130,9 @@ export function buildSoundSchedule(map: Beatmap, judgments: JudgmentEvent[] | nu
         // final result is a miss. A bonus cue needs a successful replay result;
         // autoplay or a replay/map mismatch must not fabricate one.
         const scheduled: SoundScheduleEvent[] = [{ time: object.time, object, objectIndex: index, kind: 'spinnerStart' }];
-        if (judgments && event && event.grade !== 'miss') {
-          scheduled.push({ time: object.endTime, object, objectIndex: index, kind: 'spinnerBonus' });
-        }
+        const needed = neededRotations(map.difficulty.od, object.endTime - object.time);
+        const progress = spinnerProgress(object.time, object.endTime, needed, angleAt, judgments ? event?.grade === 'h300' : undefined);
+        for (const time of spinnerBonusTimes(object.time, progress, needed)) scheduled.push({ time, object, objectIndex: index, kind: 'spinnerBonus' });
         return scheduled;
       }
 
@@ -207,6 +208,8 @@ export function buildScene(osuBytes: Uint8Array, replay: OdrReplay | null, mods:
   const stats = judgments && replay ? buildStatTimeline(map, replay, mods, fx) : null;
   const pp = stats ? buildPpTimeline(decode(osuBytes), mods, stats) : null;
   if (stats && !pp) notes.push('⚠ no se pudo calcular el dpp: el contador de PP queda en 0');
+  const fingers = pointers ? Object.assign(new FingerTrack(pointers), { holdDuring: map.breaks }) : null;
+  const track = new CursorTrack(frames);
   const sections = sectionResults(map.breaks, (t) => (stats ? hpAt(stats, t) : 1));
   const sectionSounds = sections.map(({ at, pass }): SoundScheduleEvent => {
     const next = Math.max(0, map.hitObjects.findIndex((o) => o.time >= at));
@@ -220,14 +223,14 @@ export function buildScene(osuBytes: Uint8Array, replay: OdrReplay | null, mods:
     map,
     frames,
     sections,
-    fingers: pointers ? Object.assign(new FingerTrack(pointers), { holdDuring: map.breaks }) : null,
+    fingers,
     fx,
     judgments,
     stats,
     pp,
     strain,
     results: stats && replay ? buildResults(map, replay, mods, fx.rate, stats, pp) : null,
-    soundSchedule: [...buildSoundSchedule(map, judgments), ...sectionSounds, ...comboBreakSounds].sort((a, b) => a.time - b.time),
+    soundSchedule: [...buildSoundSchedule(map, judgments, (t) => spinnerAngle(t, fingers, track)), ...sectionSounds, ...comboBreakSounds].sort((a, b) => a.time - b.time),
     notes,
   };
 }

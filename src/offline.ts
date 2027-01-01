@@ -5,6 +5,7 @@
  * instante de beatmap `startMs + i · (1000/fps) · velocidad`, sin depender del ticker de PixiJS ni de `requestAnimationFrame`.
  * El worker (Node + Chromium) llama a `droidOffline.load()` una vez y luego a `renderFrame(i)` para cada fotograma.
  */
+import { defaultSkinBytes } from './defaultSkin';
 import { Texture } from 'pixi.js';
 import { adaptiveSamples, blurSamples } from './export/motionBlur';
 import { findFile, readOsz, type OszContents } from './beatmap/osz';
@@ -114,6 +115,7 @@ export class OfflineSession {
 
     this.skin?.stopAllSliderLoops();
     this.skin = null;
+    src.skinBytes ??= await defaultSkinBytes();
     if (src.skinBytes) {
       const skinBytes = src.skinBytes;
       const skin = await DroidSkin.load(skinBytes);

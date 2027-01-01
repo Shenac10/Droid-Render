@@ -153,6 +153,11 @@ export async function mixScene(input: MixSceneInput): Promise<AudioMixResult> {
       const pcm = await getPcm(entry.key, entry.bytes);
       if (addClip(track, pcm, at, cue.volume * effects)) played++;
     }
+    if (event.kind === 'spinnerStart' && event.object.kind === 'spinner') {
+      const entry = bank.resolve({ type: 'skinSound', name: 'spinnerspin' });
+      if (!entry) missing.add('spinnerspin');
+      else if (addLoop(track, await getPcm(entry.key, entry.bytes), at, (event.object.endTime - event.object.time) / rate / 1000, effects)) loops++;
+    }
     const slider = event.object.kind === 'slider' ? event.object : null;
     if (event.kind === 'head' && slider) {
       const sample = sliderLoopSample(slider.hitSound);
