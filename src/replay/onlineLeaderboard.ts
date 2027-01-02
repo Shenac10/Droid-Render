@@ -183,6 +183,43 @@ export async function fillAvatars(rows: BoardRow[], hash: string, fetcher: typeo
   await Promise.all(Array.from({ length: 3 }, worker));
 }
 
+/**
+ * UID del autor de la jugada, buscándola por puntuación y combo en los scores del mapa; así sigue funcionando
+ * aunque haya cambiado de nombre. Las páginas vienen ordenadas por puntuación: se para al pasar de la nuestra.
+ * Si varios jugadores empatan y ninguno conserva el nombre del replay, no se adivina.
+ */
+export async function findPlayUid(hash: string, playerName: string, play: Play, fetcher: typeof fetch = fetch): Promise<number | null> {
+  const found = new Map<number, string>();
+  let complete = false;
+  for (let page = 0; page < 30 && !complete; page++) {
+    const list = await getJson(`${PROFILE_API}/score-search?hash=${encodeURIComponent(hash)}&order=score&page=${page}`, fetcher);
+    if (!Array.isArray(list)) break;
+    const rows = list as { uid?: unknown; username?: unknown; score?: unknown; combo?: unknown }[];
+    for (const row of rows) {
+      const uid = num(row.uid);
+      if (uid && row.score === play.score && row.combo === play.combo) found.set(uid, str(row.username) ?? '');
+    }
+    complete = !rows.length || (num(rows[rows.length - 1]!.score) ?? Infinity) < play.score;
+  }
+  const name = playerName.trim().toLowerCase();
+  const named = [...found].find(([, n]) => n.trim().toLowerCase() === name);
+  if (named) return named[0];
+  // Con la búsqueda incompleta podría quedar otro empate sin ver.
+  return complete && found.size === 1 ? [...found.keys()][0]! : null;
+}
+
+/** Perfil y nombre actuales del autor, por UID. */
+async function loadAuthor(replay: PlayInfo, fetcher: typeof fetch): Promise<{ profile: PlayerProfile; name: string } | null> {
+  const play = playOf(replay);
+  if (!play) return null;
+  const uid = await findPlayUid(replay.beatmapMD5, replay.playerName, play, fetcher);
+  if (!uid) return null;
+  const data = await getJson(`${PROFILE_API}/profile-uid/${uid}`, fetcher);
+  const profile = parseProfile(data);
+  const name = str((data as { Username?: unknown } | null)?.Username);
+  return profile && name ? { profile, name } : null;
+}
+
 type PlayInfo = Pick<OdrReplay, 'beatmapMD5' | 'playerName'> & Partial<Pick<OdrReplay, 'stats' | 'mods'>>;
 
 function playOf({ stats, mods }: PlayInfo): Play | undefined {
@@ -212,6 +249,24 @@ async function loadRows(replay: PlayInfo, fetcher: typeof fetch): Promise<Online
 }
 
 export async function loadOnlineBoard(replay: PlayInfo, fetcher: typeof fetch = fetch): Promise<OnlineResult> {
+  const [result, author] = await Promise.all([loadMapBoard(replay, fetcher), loadAuthor(replay, fetcher)]);
+  if (!author) return result;
+  const { profile, name } = author;
+  const names = [name, replay.playerName].map((n) => n.trim().toLowerCase());
+  const others = (r: BoardRow): boolean => (r.uid ? r.uid !== profile.uid : !names.includes(r.name.trim().toLowerCase()));
+  const board: OnlineBoard = result.board ?? { playerName: name, rivals: [] };
+  board.rivals = board.rivals.filter(others);
+  if (board.scoreRivals) board.scoreRivals = board.scoreRivals.filter(others);
+  board.playerName = name;
+  if (names[0] !== names[1]) board.serverName = name;
+  board.profile = profile;
+  board.playerUid = profile.uid;
+  board.playerAvatar = avatarUrl(profile.uid);
+  return { board, note: result.note.replace(' · ranking del jugador no disponible', '') };
+}
+
+/** Marcador y perfil reconociendo al jugador por el nombre (respaldo si no se halla su UID). */
+async function loadMapBoard(replay: PlayInfo, fetcher: typeof fetch): Promise<OnlineResult> {
   const [result, ownProfile] = await Promise.all([loadRows(replay, fetcher), loadProfile(replay.playerName, fetcher)]);
   if (result.board) {
     const byScore = await getJson(`https://new.osudroid.moe/api2/game/leaderboard/?hash=${encodeURIComponent(replay.beatmapMD5)}&type=score`, fetcher);
