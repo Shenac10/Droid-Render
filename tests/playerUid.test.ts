@@ -14,6 +14,10 @@ describe('findPlayUid', () => {
   it('no adivina entre empates', async () => {
     expect(await findPlayUid('h', 'viejo', play, api([[row(1, 'a'), row(2, 'b')]]))).toBeNull();
   });
+  it('desempata por id de la jugada', async () => {
+    const rows = [{ ...row(1, 'a'), id: 5 }, { ...row(2, 'b'), id: 6 }];
+    expect(await findPlayUid('h', 'viejo', play, api([rows]), 6)).toBe(2);
+  });
   it('desempata por nombre', async () => {
     expect(await findPlayUid('h', 'b', play, api([[row(1, 'a'), row(2, 'b')]]))).toBe(2);
   });

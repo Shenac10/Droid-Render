@@ -65,6 +65,8 @@ export interface OdrReplay {
   beatmapMD5: string;
   stats: OdrStats;
   playerName: string;
+  /** Id de la jugada, del nombre del .odr dentro del .edr. */
+  scoreId?: number;
   mods: Mod[];
   modsRaw: string;
   /** Eventos por dedo (el índice es el id del puntero). */
@@ -274,6 +276,8 @@ export function parseReplayFile(bytes: Uint8Array): { entry: EdrEntry | null; re
     const { entry, replay } = parseEdr(bytes);
     // Antes de la versión 8 el .odr guarda la puntuación de entonces; el juego muestra la de su base de datos (`importEdr`).
     const score = entry.replaydata.score;
+    const scoreId = parseInt(entry.replaydata.replayfile, 10);
+    if (scoreId > 0) replay.scoreId = scoreId;
     if (replay.version < 8 && typeof score === 'number' && score > 0) replay.stats.score = score;
     return { entry, replay };
   }

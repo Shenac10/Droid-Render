@@ -188,15 +188,17 @@ export async function fillAvatars(rows: BoardRow[], hash: string, fetcher: typeo
  * aunque haya cambiado de nombre. Las páginas vienen ordenadas por puntuación: se para al pasar de la nuestra.
  * Si varios jugadores empatan y ninguno conserva el nombre del replay, no se adivina.
  */
-export async function findPlayUid(hash: string, playerName: string, play: Play, fetcher: typeof fetch = fetch): Promise<number | null> {
+export async function findPlayUid(hash: string, playerName: string, play: Play, fetcher: typeof fetch = fetch, scoreId?: number): Promise<number | null> {
   const found = new Map<number, string>();
   let complete = false;
   for (let page = 0; page < 30 && !complete; page++) {
     const list = await getJson(`${PROFILE_API}/score-search?hash=${encodeURIComponent(hash)}&order=score&page=${page}`, fetcher);
     if (!Array.isArray(list)) break;
-    const rows = list as { uid?: unknown; username?: unknown; score?: unknown; combo?: unknown }[];
+    const rows = list as { id?: unknown; uid?: unknown; username?: unknown; score?: unknown; combo?: unknown }[];
     for (const row of rows) {
       const uid = num(row.uid);
+      // El id de la jugada deshace los empates (dos SS puntúan igual).
+      if (uid && scoreId && row.id === scoreId && row.score === play.score) return uid;
       if (uid && row.score === play.score && row.combo === play.combo) found.set(uid, str(row.username) ?? '');
     }
     complete = !rows.length || (num(rows[rows.length - 1]!.score) ?? Infinity) < play.score;
@@ -212,7 +214,7 @@ export async function findPlayUid(hash: string, playerName: string, play: Play, 
 async function loadAuthor(replay: PlayInfo, fetcher: typeof fetch): Promise<{ profile: PlayerProfile; name: string } | null> {
   const play = playOf(replay);
   if (!play) return null;
-  const uid = await findPlayUid(replay.beatmapMD5, replay.playerName, play, fetcher);
+  const uid = await findPlayUid(replay.beatmapMD5, replay.playerName, play, fetcher, replay.scoreId);
   if (!uid) return null;
   const data = await getJson(`${PROFILE_API}/profile-uid/${uid}`, fetcher);
   const profile = parseProfile(data);
@@ -220,7 +222,7 @@ async function loadAuthor(replay: PlayInfo, fetcher: typeof fetch): Promise<{ pr
   return profile && name ? { profile, name } : null;
 }
 
-type PlayInfo = Pick<OdrReplay, 'beatmapMD5' | 'playerName'> & Partial<Pick<OdrReplay, 'stats' | 'mods'>>;
+type PlayInfo = Pick<OdrReplay, 'beatmapMD5' | 'playerName'> & Partial<Pick<OdrReplay, 'stats' | 'mods' | 'scoreId'>>;
 
 function playOf({ stats, mods }: PlayInfo): Play | undefined {
   if (!stats) return undefined;

@@ -269,6 +269,36 @@ export class FingerTrack {
   }
 }
 
+/** Radio (px de osu!) de una zona de toque fija, y parte mínima de los toques que debe reunir cada una. */
+const ZONE_RADIUS = 90;
+const ZONE_SHARE = 0.22;
+
+/**
+ * Dos zonas fijas donde se concentran los toques (los dos dedos de stream), o null si no las hay. Se da
+ * también cuando otro dedo apunta por el resto de la pantalla sin llegar a ser full drag.
+ */
+function tapZones(points: { x: number; y: number }[]): [{ x: number; y: number }, { x: number; y: number }] | null {
+  const near = (c: { x: number; y: number }, p: { x: number; y: number }): boolean => Math.hypot(p.x - c.x, p.y - c.y) <= ZONE_RADIUS;
+  const densest = (list: { x: number; y: number }[]): { x: number; y: number } | null => {
+    const step = Math.max(1, Math.floor(list.length / 300));
+    let best: { x: number; y: number } | null = null, count = 0;
+    for (let i = 0; i < list.length; i += step) {
+      const n = list.reduce((sum, p) => sum + (near(list[i]!, p) ? 1 : 0), 0);
+      if (n > count) { count = n; best = list[i]!; }
+    }
+    if (!best) return null;
+    const inside = list.filter((p) => near(best!, p));
+    return { x: inside.reduce((a, p) => a + p.x, 0) / inside.length, y: inside.reduce((a, p) => a + p.y, 0) / inside.length };
+  };
+  if (points.length < 40) return null;
+  const a = densest(points);
+  if (!a) return null;
+  const b = densest(points.filter((p) => !near(a, p)));
+  if (!b || Math.hypot(a.x - b.x, a.y - b.y) < ZONE_RADIUS * 1.5) return null;
+  const share = (c: { x: number; y: number }): number => points.filter((p) => near(c, p)).length / points.length;
+  return share(a) >= ZONE_SHARE && share(b) >= ZONE_SHARE ? [a, b] : null;
+}
+
 /** Recorrido (px de osu!) a partir del cual una pulsación es de arrastre. */
 const DRAG_TRAVEL = 500;
 
@@ -295,6 +325,18 @@ export function keyLanes(fingers: FingerEvent[][]): FingerEvent[][] {
   const start = (p: (typeof presses)[number]): number => p.events[0]!.time;
   const end = (p: (typeof presses)[number]): number => p.events[p.events.length - 1]!.time;
   presses.sort((a, b) => start(a) - start(b));
+  const zones = tapZones(presses.filter((p) => p.travel < DRAG_TRAVEL).map((p) => p.events[0]!));
+  if (zones) {
+    // k1 = la zona de arriba (o izquierda), según el eje que más las separa.
+    const axis = Math.abs(zones[0].y - zones[1].y) >= Math.abs(zones[0].x - zones[1].x) ? 'y' : 'x';
+    zones.sort((m, n) => m[axis] - n[axis]);
+    return toLanes(presses, (p) => {
+      if (p.travel >= DRAG_TRAVEL) return 2;
+      const first = p.events[0]!;
+      const d = zones.map((z) => Math.hypot(first.x - z.x, first.y - z.y));
+      return Math.min(d[0]!, d[1]!) > ZONE_RADIUS * 1.5 ? 2 : d[0]! <= d[1]! ? 0 : 1;
+    });
+  }
   // Full drag: el arrastre ocupa al menos la mitad de la partida.
   const drags = presses.filter((p) => p.travel >= DRAG_TRAVEL);
   const span = Math.max(...presses.map(end)) - start(presses[0]!);
@@ -319,9 +361,17 @@ export function keyLanes(fingers: FingerEvent[][]): FingerEvent[][] {
   const axis = y.gap >= x.gap ? 'y' : 'x';
   const { gap, middle } = axis === 'y' ? y : x;
   if (gap < 60) return fingers;
+  return toLanes(presses, (p) => (p.travel >= DRAG_TRAVEL ? 2 : p.events[0]![axis] <= middle ? 0 : 1));
+}
+
+type Press = { events: FingerEvent[]; travel: number };
+
+/** Reparte las pulsaciones (ordenadas por inicio) en tres carriles. */
+function toLanes(presses: Press[], laneOf: (p: Press) => number): FingerEvent[][] {
   const lanes: FingerEvent[][] = [[], [], []];
   for (const p of presses) {
-    const lane = lanes[p.travel >= DRAG_TRAVEL ? 2 : p.events[0]![axis] <= middle ? 0 : 1]!;
+    const start = (q: Press): number => q.events[0]!.time;
+    const lane = lanes[laneOf(p)]!;
     // Si la anterior del mismo carril seguía pulsada, termina donde empieza esta.
     while (lane.length && lane[lane.length - 1]!.time >= start(p) && lane[lane.length - 1]!.type !== 'down') lane.pop();
     const last = lane[lane.length - 1];
