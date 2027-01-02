@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { meterState } from '../src/engine/hitErrorMeter';
 import { formatMoves, keepInside, parseMoves } from '../src/engine/hudPositions';
 import { animationFrame } from '../src/engine/skin';
+import { bpmSeries } from '../src/engine/droidHud';
 
 const w = { h300: 50, h100: 100, h50: 150 };
 
@@ -55,5 +56,18 @@ describe('límite del lienzo', () => {
   it('devuelve dentro lo que se sale y no toca lo demás', () => {
     expect(keepInside({ x: -30, y: 700, width: 100, height: 40 })).toEqual({ x: 30, y: -20 });
     expect(keepInside({ x: 1250, y: 10, width: 100, height: 40 })).toEqual({ x: -70, y: 0 });
+  });
+});
+
+describe('BPM como osu!droid', () => {
+  const red = (time: number, bpm: number) => ({ time, beatLength: 60000 / bpm, uninherited: true });
+  it('sigue las líneas rojas con la velocidad y rueda al cambiar', () => {
+    const s = bpmSeries([red(0, 180), { time: 500, beatLength: -50, uninherited: false }, red(1000, 240)], 1);
+    expect(Math.round(s.at(-100))).toBe(180);
+    expect(Math.round(s.at(900))).toBe(180);
+    expect(s.at(1100)).toBeGreaterThan(180);
+    expect(s.at(1100)).toBeLessThan(240);
+    expect(Math.round(s.at(1400))).toBe(240);
+    expect(Math.round(bpmSeries([red(0, 180)], 1.5).at(0))).toBe(270);
   });
 });

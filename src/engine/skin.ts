@@ -455,9 +455,6 @@ export class DroidSkin {
       const entry = pickImage(names); if (!entry) continue;
       try {
         const bitmap = await decodeSkinBitmap(entry.bytes, entry.name.includes('@2x'));
-        // One-pixel transparent placeholders are common in skins and should not
-        // replace a useful renderer fallback (notably spinner-approachcircle).
-        if ((bitmap.width <= 2 || bitmap.height <= 2) && !/^(hit\d|sliderpoint|ranking-)/.test(key)) { bitmap.close(); continue; }
         skin.textures.set(key, Texture.from(bitmap));
       } catch { /* fallback individual */ }
     }
@@ -529,6 +526,11 @@ export class DroidSkin {
         } catch { /* skip damaged frame */ }
       }
       if (textures.length === frames.length) skin.animations.set(spec.key, textures);
+    }
+    // Un PNG de 1x1 oculta el elemento, como en osu!droid. Pero si hay animación (sliderb0,
+    // scorebar-colour-0…), mandan sus fotogramas.
+    for (const [key, texture] of skin.textures) {
+      if ((texture.width <= 2 || texture.height <= 2) && skin.animations.has(key) && !/^hit\d/.test(key)) skin.textures.delete(key);
     }
     return skin;
   }

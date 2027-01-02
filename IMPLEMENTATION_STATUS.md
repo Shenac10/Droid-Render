@@ -797,3 +797,9 @@ Pruebas: typecheck, pruebas, build y video en Chrome headless con datos sintéti
 - Hecho: sin skin se usa la de osu!droid (`public/default-skin.osk`: `assets/gfx` y `assets/sfx` de osudroid/osu-droid, con su licencia Apache-2.0).
 - Hecho: spinner antiguo y nuevo como `LegacyOldStyleSpinner` / `LegacyNewStyleSpinner` de ppy/osu; el giro cuenta el ángulo real (máx. 477 RPM), la barra sigue el veredicto del replay, bonus de 1000 por vuelta extra y `spinnerspin` en bucle.
 - Pruebas: 276 tests; ambos estilos vistos en Chromium con autoplay. Sin probar con un replay real ni en teléfono.
+
+## BPM como osu!droid y PNG de 1x1 — v0.64.1
+
+- Hecho: el contador BPM y el panel cpol usan la fórmula de `HUDBPMCounter` (punto de timing vigente × velocidad, rueda en 0,375 s).
+- Corregido: los PNG de 1x1 de la skin ocultan el elemento; si hay animación, mandan sus fotogramas.
+- Sin APK nuevo ni prueba en teléfono.

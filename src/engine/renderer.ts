@@ -4,7 +4,7 @@ import { accentFrom } from './accent';
 import type { StrainGraph } from '../replay/strain';
 import { applyMove, keepInside, parseMoves, type HudElement, type HudMoves } from './hudPositions';
 import { HitErrorMeter, METER_HEIGHT, METER_SCALE, meterWidth } from './hitErrorMeter';
-import { bpmAt, COLOR_METER_WIDTH, drawColorMeter, drawPie, notesPerSecond, StatCounter, tapsPerSecond } from './droidHud';
+import { bpmSeries, COLOR_METER_WIDTH, drawColorMeter, drawPie, notesPerSecond, StatCounter, tapsPerSecond } from './droidHud';
 import { AlphaFilter } from 'pixi.js';
 import { Extras } from './extras';
 import type { OnlineBoard } from '../replay/onlineLeaderboard';
@@ -1489,6 +1489,14 @@ export class PlayfieldRenderer {
   /** El overlay del video sustituye a los contadores de la skin. */
   private bgAccent: number | null = null;
 
+  private bpmCache: { map: Beatmap; rate: number; series: ReturnType<typeof bpmSeries> } | null = null;
+
+  /** El mismo valor para el contador «BPM» y el panel cpol. */
+  private shownBpm(map: Beatmap, t: number, rate: number): number {
+    if (this.bpmCache?.map !== map || this.bpmCache.rate !== rate) this.bpmCache = { map, rate, series: bpmSeries(map.timingPoints, rate) };
+    return Math.round(this.bpmCache.series.at(t));
+  }
+
   private drawOverlay(t: number): void {
     const g = this.gameplay;
     const map = this.map;
@@ -1524,7 +1532,7 @@ export class PlayfieldRenderer {
       combo: (time) => (stats ? statsAt(stats, time).combo : 0),
       grade: (time) => (stats ? liveGrade(statsAt(stats, time), silver) : ''),
       stars: this.starSeries ? (time) => this.starSeries!.at(time) : null,
-      bpm: bpmAt(map.timingPoints, t, rate),
+      bpm: this.shownBpm(map, t, rate),
       pp: this.ppSeries ? (time) => this.ppSeries!.at(time) : null,
       maxPp: this.maxPpSeries ? (time) => this.maxPpSeries!.at(time) : null,
       maxCombo: snap?.maxCombo ?? 0,
@@ -1832,7 +1840,7 @@ export class PlayfieldRenderer {
       y += 52;
     }
     if (g.showBpm) {
-      this.bpmCounter.set(bpmAt(map.timingPoints, t, rate), 1280 - 17, y);
+      this.bpmCounter.set(this.shownBpm(map, t, rate), 1280 - 17, y);
       y += 52;
     }
     // Sin datos de dedos (replays antiguos) no se puede saber cuántos toques hubo.

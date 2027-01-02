@@ -1,3 +1,4 @@
+import { RollingSeries } from './rolling';
 import { Container, Graphics, Text } from 'pixi.js';
 
 /** `HUDPieSongProgress`: aro blanco, sector al 60 % y punto central. En la intro, sector verde que se vacía. */
@@ -22,14 +23,12 @@ export function notesPerSecond(times: readonly number[], t: number, preempt: num
   return n;
 }
 
-/** `HUDBPMCounter`: BPM del punto de timing vigente, con la velocidad de los mods. */
-export function bpmAt(points: readonly { time: number; beatLength: number; uninherited: boolean }[], t: number, rate: number): number {
-  let current: number | null = null;
-  for (const p of points) {
-    if (!p.uninherited) continue;
-    if (current === null || p.time <= t) current = p.beatLength;
-  }
-  return current ? Math.round((60000 / current) * rate) : 0;
+/** `HUDBPMCounter`: BPM del punto de timing vigente × velocidad; rueda hasta cada valor nuevo en 0,375 s reales. */
+export function bpmSeries(points: readonly { time: number; beatLength: number; uninherited: boolean }[], rate: number): RollingSeries {
+  const changes = points.filter((p) => p.uninherited && p.beatLength > 0)
+    .map((p) => ({ time: p.time, value: Math.round((60000 / p.beatLength) * rate) }))
+    .sort((a, b) => a.time - b.time);
+  return new RollingSeries(changes, changes[0]?.value ?? 0, 375 * rate);
 }
 
 /** Contador con etiqueta pequeña y valor debajo, alineado a la derecha (`HUDStatisticCounter`). */
