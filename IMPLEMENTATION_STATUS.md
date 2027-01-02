@@ -802,4 +802,4 @@ Pruebas: typecheck, pruebas, build y video en Chrome headless con datos sintéti
 
 - Hecho: el contador BPM y el panel cpol usan la fórmula de `HUDBPMCounter` (punto de timing vigente × velocidad, rueda en 0,375 s).
 - Corregido: los PNG de 1x1 de la skin ocultan el elemento; si hay animación, mandan sus fotogramas.
-- Sin APK nuevo ni prueba en teléfono.
+- APK 0.64.1 firmado con la clave de siempre; sin probar en teléfono.
