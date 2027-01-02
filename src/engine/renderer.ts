@@ -1270,6 +1270,8 @@ export class PlayfieldRenderer {
     this.gameplay = gameplayConfig(options);
     this.hudMoves = parseMoves(this.gameplay.hudPositions);
     this.applyFieldZoom();
+    // Sin esto el tamaño de círculos no cambiaba hasta recargar el replay o la skin.
+    if (this.fx) this.radius = this.fx.radius * this.gameplay.hitCircleScale;
     this.clearViews();
   }
 
